@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
+import { KeyRound, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
 import { ConfirmModal, Modal } from "../../components/Modal";
 import { PasswordInput } from "../../components/PasswordInput";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
@@ -287,10 +288,10 @@ export function TeachersPage() {
             Loading teachers...
           </div>
         ) : teachers.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No teacher accounts yet. Click &ldquo;Add Teacher&rdquo; to create
-            one.
-          </div>
+          <EmptyState
+            icon={Users}
+            message="No teacher accounts yet. Click “Add Teacher” to create one."
+          />
         ) : (
           <div className="divide-y divide-slate-200">
             {teachers.map((t) => (

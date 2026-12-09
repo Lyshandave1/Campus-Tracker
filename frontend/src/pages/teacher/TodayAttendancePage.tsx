@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { ClipboardCheck, Download } from "lucide-react";
 import { ClassSelect } from "../../components/ClassSelect";
+import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { downloadCsv } from "../../lib/csv";
 import {
@@ -246,9 +247,10 @@ export function TodayAttendancePage({
             Loading class attendance...
           </div>
         ) : filteredTodayRows.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No students found for this section.
-          </div>
+          <EmptyState
+            icon={ClipboardCheck}
+            message="No students found for this section."
+          />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">

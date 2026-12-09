@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Users } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { getCached, setCached } from "../../lib/queryCache";
 import type { StudentProfile } from "../../types/attendance";
@@ -126,9 +128,10 @@ export function MySectionsPage({
             Loading roster...
           </div>
         ) : roster.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No enrolled students in this section yet.
-          </div>
+          <EmptyState
+            icon={Users}
+            message="No enrolled students in this section yet."
+          />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">

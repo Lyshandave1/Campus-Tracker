@@ -6,7 +6,8 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { GraduationCap, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
 import { ConfirmModal, Modal } from "../../components/Modal";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { getCached, setCached } from "../../lib/queryCache";
@@ -369,9 +370,7 @@ export function StudentsPage() {
             Loading students...
           </div>
         ) : students.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No students found.
-          </div>
+          <EmptyState icon={GraduationCap} message="No students found." />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">

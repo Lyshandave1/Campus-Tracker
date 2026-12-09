@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { ClipboardList, Download } from "lucide-react";
+import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { downloadCsv } from "../../lib/csv";
 import {
@@ -195,9 +196,10 @@ export function AttendanceLogsPage() {
             Loading logs...
           </div>
         ) : logs.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No attendance logs found for these filters.
-          </div>
+          <EmptyState
+            icon={ClipboardList}
+            message="No attendance logs found for these filters."
+          />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">

@@ -50,7 +50,7 @@ describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
         process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
         "lyshandavet@gmail.com",
       password:
-        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC0612005T",
+        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T",
     });
     expect(loginRes.status).toBe(200);
 
@@ -205,7 +205,7 @@ describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
         process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
         "lyshandavet@gmail.com",
       password:
-        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC0612005T",
+        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T",
     });
     expect(loginRes.status).toBe(200);
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, History } from "lucide-react";
 import { ClassSelect } from "../../components/ClassSelect";
+import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { downloadCsv } from "../../lib/csv";
 import {
@@ -179,9 +180,10 @@ export function AttendanceHistoryPage({
             Loading attendance history...
           </div>
         ) : historyRows.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
-            No attendance logs recorded for this date range.
-          </div>
+          <EmptyState
+            icon={History}
+            message="No attendance logs recorded for this date range."
+          />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">

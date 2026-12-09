@@ -115,7 +115,7 @@ export function ResetPasswordPage({
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={setNewPassword}
-                className="w-full px-3 py-2.5 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[44px]"
+                className="w-full px-3 py-2.5 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[44px]"
               />
             </div>
 
@@ -129,15 +129,18 @@ export function ResetPasswordPage({
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={setConfirmPassword}
-                className="w-full px-3 py-2.5 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[44px]"
+                className={`w-full px-3 py-2.5 rounded-md border text-sm focus:outline-none focus:ring-1 min-h-[44px] ${
+                  error
+                    ? "border-red-400 focus:ring-red-500 focus:border-red-500"
+                    : "border-slate-300 focus:ring-blue-500 focus:border-blue-500"
+                }`}
               />
+              {error && (
+                <p className="mt-1.5 text-xs text-red-600" role="alert">
+                  {error}
+                </p>
+              )}
             </div>
-
-            {error && (
-              <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                {error}
-              </p>
-            )}
 
             <button
               type="submit"

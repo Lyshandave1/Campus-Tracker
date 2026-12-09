@@ -16,7 +16,7 @@ export async function initializeSchema(): Promise<void> {
     process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
     "lyshandavet@gmail.com";
   const adminPassword =
-    process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC0612005T";
+    process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T";
 
   const legacyAdmin = await pool.query<{ id: number }>(
     "SELECT id FROM users WHERE role = 'admin' AND LOWER(email) = 'admin@campustrack.local' LIMIT 1"
