@@ -219,8 +219,8 @@ export function TodayAttendancePage({
               className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
             >
               <option value="ALL">All Status</option>
-              <option value="Present">Present</option>
-              <option value="Time-Out Recorded">Time-Out Recorded</option>
+              <option value="Time-In">Time-In</option>
+              <option value="Time-Out">Time-Out</option>
               <option value="Not Yet Scanned">Not Yet Scanned</option>
               <option value="Late">Late</option>
               <option value="Excused">Excused</option>

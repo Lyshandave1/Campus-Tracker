@@ -7,6 +7,12 @@ import {
 } from "react";
 import type { Worker } from "tesseract.js";
 import { Camera, CameraOff, RefreshCw, SwitchCamera } from "lucide-react";
+import {
+  buildStudentSearchIndex,
+  extractCandidateIdCode,
+  matchStudentByNameAndCourse,
+  type StudentMatchEntry,
+} from "../lib/cameraOcrParser";
 import type { StudentProfile } from "../types/attendance";
 
 interface CameraIdScannerProps {
@@ -34,15 +40,13 @@ type ExtendedCapabilities = Record<string, unknown> & {
   exposureCompensation?: { min?: number; max?: number; step?: number };
 };
 
+type OcrPreprocessMode = "red-inverted" | "lum-inverted" | "lum-normal";
+
 // Reusable scratch buffers to avoid per-frame GC spikes on mobile browsers
 let cachedPixelCapacity = 0;
-let cachedLumBuffer = new Float32Array(0);
-let cachedGrayBuffer = new Float32Array(0);
-const tileMin = new Float32Array(64);
-const tileMaxRaw = new Float32Array(64);
-const tileMaxClean = new Float32Array(64);
-const tileSum = new Float32Array(64);
-const tilePixels = new Uint32Array(64);
+let cachedChannelBuffer = new Uint8Array(0);
+let cachedSmoothBuffer = new Uint8Array(0);
+const lumHistogram = new Uint32Array(256);
 
 async function applyOptimalCameraConstraints(
   stream: MediaStream
@@ -105,14 +109,18 @@ async function adjustHardwareExposureForGlare(
 }
 
 /**
- * Anti-glare tile contrast normalization + highlight compression + 3x3 unsharp mask.
- * Reuses preallocated typed arrays for smooth mobile/desktop frame processing.
+ * Smooth channel-aware preprocessing for Student ID OCR:
+ * - "red-inverted": extracts the Red channel (turns blue ID backgrounds dark and
+ *   white/yellow text bright), denoises plastic-holder scratches, stretches the
+ *   2nd–98th percentile smoothly, and inverts to crisp black text on white.
+ * - "lum-inverted": smooth inverted grayscale for other dark-background IDs.
+ * - "lum-normal": smooth non-inverted grayscale for standard dark-on-light IDs.
  */
 function preprocessFrameForOcr(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  invert: boolean
+  mode: OcrPreprocessMode
 ): number {
   const imageData = ctx.getImageData(0, 0, width, height);
   const data = imageData.data;
@@ -120,329 +128,81 @@ function preprocessFrameForOcr(
 
   if (pixelCount > cachedPixelCapacity) {
     cachedPixelCapacity = pixelCount;
-    cachedLumBuffer = new Float32Array(pixelCount);
-    cachedGrayBuffer = new Float32Array(pixelCount);
+    cachedChannelBuffer = new Uint8Array(pixelCount);
+    cachedSmoothBuffer = new Uint8Array(pixelCount);
   }
-
-  const grid = 8;
-  tileMin.fill(255);
-  tileMaxRaw.fill(0);
-  tileMaxClean.fill(0);
-  tileSum.fill(0);
-  tilePixels.fill(0);
 
   let totalLumSum = 0;
+  const useRedChannel = mode === "red-inverted";
 
-  for (let y = 0; y < height; y++) {
-    const ty = Math.min(grid - 1, Math.floor((y * grid) / height));
-    const rowPixOffset = y * width;
-    const rowByteOffset = rowPixOffset * 4;
-    for (let x = 0; x < width; x++) {
-      const tx = Math.min(grid - 1, Math.floor((x * grid) / width));
-      const bIdx = rowByteOffset + x * 4;
-      const lum =
-        0.299 * data[bIdx] + 0.587 * data[bIdx + 1] + 0.114 * data[bIdx + 2];
-      cachedLumBuffer[rowPixOffset + x] = lum;
-      totalLumSum += lum;
-
-      const tIdx = ty * grid + tx;
-      if (lum < tileMin[tIdx]) tileMin[tIdx] = lum;
-      if (lum > tileMaxRaw[tIdx]) tileMaxRaw[tIdx] = lum;
-      if (lum <= 245 && lum > tileMaxClean[tIdx]) tileMaxClean[tIdx] = lum;
-      tileSum[tIdx] += lum;
-      tilePixels[tIdx] += 1;
-    }
+  for (let i = 0; i < pixelCount; i++) {
+    const bIdx = i * 4;
+    const r = data[bIdx];
+    const g = data[bIdx + 1];
+    const b = data[bIdx + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    totalLumSum += lum;
+    cachedChannelBuffer[i] = useRedChannel ? r : Math.round(lum);
   }
 
+  // Mild 3x3 cross-weighted smoothing to suppress plastic scratches & webcam grain
+  lumHistogram.fill(0);
   for (let y = 0; y < height; y++) {
-    const ty = Math.min(grid - 1, Math.floor((y * grid) / height));
-    const rowPixOffset = y * width;
-    for (let x = 0; x < width; x++) {
-      const tx = Math.min(grid - 1, Math.floor((x * grid) / width));
-      const pIdx = rowPixOffset + x;
-      const tIdx = ty * grid + tx;
-
-      const tileMean =
-        tilePixels[tIdx] > 0 ? tileSum[tIdx] / tilePixels[tIdx] : 128;
-      const effectiveMax =
-        tileMaxClean[tIdx] - tileMin[tIdx] >= 12
-          ? tileMaxClean[tIdx]
-          : tileMaxRaw[tIdx];
-      const range = Math.max(20, effectiveMax - tileMin[tIdx]);
-      const normalized = Math.max(
-        0,
-        Math.min(1, (cachedLumBuffer[pIdx] - tileMin[tIdx]) / range)
-      );
-      const gamma = tileMean > 155 ? 1.65 : 0.9;
-      cachedGrayBuffer[pIdx] = Math.pow(normalized, gamma) * 255;
-    }
-  }
-
-  for (let y = 0; y < height; y++) {
-    const rowPixOffset = y * width;
-    const rowByteOffset = rowPixOffset * 4;
+    const rowOffset = y * width;
     const isBorderY = y === 0 || y === height - 1;
     for (let x = 0; x < width; x++) {
-      const pIdx = rowPixOffset + x;
-      let val = cachedGrayBuffer[pIdx];
+      const idx = rowOffset + x;
+      let val = cachedChannelBuffer[idx];
       if (!isBorderY && x > 0 && x < width - 1) {
-        const sharp =
-          5 * val -
-          cachedGrayBuffer[pIdx - 1] -
-          cachedGrayBuffer[pIdx + 1] -
-          cachedGrayBuffer[pIdx - width] -
-          cachedGrayBuffer[pIdx + width];
-        val = 0.6 * sharp + 0.4 * val;
+        val =
+          (cachedChannelBuffer[idx] * 4 +
+            cachedChannelBuffer[idx - 1] +
+            cachedChannelBuffer[idx + 1] +
+            cachedChannelBuffer[idx - width] +
+            cachedChannelBuffer[idx + width]) >>
+          3;
       }
-      const clamped = Math.max(0, Math.min(255, Math.round(val)));
-      const out = invert ? 255 - clamped : clamped;
-      const bIdx = rowByteOffset + x * 4;
-      data[bIdx] = out;
-      data[bIdx + 1] = out;
-      data[bIdx + 2] = out;
+      cachedSmoothBuffer[idx] = val;
+      lumHistogram[val] += 1;
     }
+  }
+
+  // Global 2nd–98th percentile contrast stretch (no hard tile seams)
+  const lowTarget = Math.floor(pixelCount * 0.02);
+  const highTarget = Math.floor(pixelCount * 0.98);
+  let cumulative = 0;
+  let pLow = 0;
+  let pHigh = 255;
+  let foundLow = false;
+
+  for (let v = 0; v < 256; v++) {
+    cumulative += lumHistogram[v];
+    if (!foundLow && cumulative >= lowTarget) {
+      pLow = v;
+      foundLow = true;
+    }
+    if (cumulative >= highTarget) {
+      pHigh = v;
+      break;
+    }
+  }
+
+  const range = Math.max(24, pHigh - pLow);
+  const invert = mode !== "lum-normal";
+
+  for (let i = 0; i < pixelCount; i++) {
+    const norm = Math.max(0, Math.min(1, (cachedSmoothBuffer[i] - pLow) / range));
+    const adjusted = invert ? Math.pow(norm, 0.92) : norm;
+    const mapped = Math.round(adjusted * 255);
+    const out = invert ? 255 - mapped : mapped;
+    const bIdx = i * 4;
+    data[bIdx] = out;
+    data[bIdx + 1] = out;
+    data[bIdx + 2] = out;
   }
 
   ctx.putImageData(imageData, 0, 0);
   return pixelCount > 0 ? totalLumSum / pixelCount : 0;
-}
-
-function normalizeOcrDigits(token: string): string {
-  return token
-    .replace(/O/g, "0")
-    .replace(/[IL]/g, "1")
-    .replace(/Z/g, "2")
-    .replace(/S/g, "5")
-    .replace(/G/g, "6")
-    .replace(/B/g, "8");
-}
-
-function isEditDistanceOne(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  if (a.length === b.length) {
-    let diffs = 0;
-    for (let i = 0; i < a.length; i++) {
-      if (a[i] !== b[i] && ++diffs > 1) return false;
-    }
-    return diffs === 1;
-  }
-  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
-  let i = 0;
-  let j = 0;
-  let skipped = false;
-  while (i < shorter.length && j < longer.length) {
-    if (shorter[i] === longer[j]) {
-      i++;
-      j++;
-    } else if (!skipped) {
-      skipped = true;
-      j++;
-    } else {
-      return false;
-    }
-  }
-  return true;
-}
-
-function extractCandidateIdCode(
-  ocrText: string,
-  knownLookup: Set<string>
-): { matchedKnown: string | null; explicitId: string | null; numericToken: string | null } {
-  const upper = ocrText.toUpperCase().replace(/(\d)\s+(?=\d)/g, "$1");
-  const tokens = upper.match(/[A-Z0-9][A-Z0-9-]{3,19}/g) ?? [];
-
-  for (const rawToken of tokens) {
-    const candidates = [
-      rawToken,
-      rawToken.replace(/-/g, ""),
-      normalizeOcrDigits(rawToken),
-      normalizeOcrDigits(rawToken).replace(/-/g, ""),
-    ];
-    for (const candidate of candidates) {
-      if (knownLookup.has(candidate)) {
-        return { matchedKnown: candidate, explicitId: null, numericToken: null };
-      }
-    }
-  }
-
-  if (knownLookup.size > 0) {
-    const knownList = Array.from(knownLookup);
-    for (const rawToken of tokens) {
-      const normalized = normalizeOcrDigits(rawToken).replace(/-/g, "");
-      if (normalized.length < 5) continue;
-      const fuzzyMatches = knownList.filter(
-        (known) => known.length >= 5 && isEditDistanceOne(normalized, known)
-      );
-      if (fuzzyMatches.length === 1) {
-        return {
-          matchedKnown: fuzzyMatches[0],
-          explicitId: null,
-          numericToken: null,
-        };
-      }
-    }
-  }
-
-  const labeledMatch = upper.match(
-    /(?:STUDENT\s*(?:NO\.?|NUMBER|ID)|ID\s*(?:NO\.?|NUMBER))[:.\s#-]*([A-Z0-9-]{5,15})/
-  );
-  if (labeledMatch?.[1]) {
-    return {
-      matchedKnown: null,
-      explicitId: labeledMatch[1],
-      numericToken: null,
-    };
-  }
-
-  const numericMatches = upper.match(/\b\d{5,12}\b/g) ?? [];
-  return {
-    matchedKnown: null,
-    explicitId: null,
-    numericToken: numericMatches[0] ?? null,
-  };
-}
-
-const COURSE_STOP_WORDS = new Set([
-  "BACHELOR",
-  "ASSOCIATE",
-  "OF",
-  "IN",
-  "AND",
-  "THE",
-  "FOR",
-  "AT",
-]);
-
-interface StudentMatchEntry {
-  studentNumber: string;
-  cleanNumber: string;
-  fullName: string;
-  nameTokens: string[];
-  courseTokens: string[];
-}
-
-function buildStudentSearchIndex(students: StudentProfile[]): StudentMatchEntry[] {
-  return students.map((student) => {
-    const cleanNumber = student.studentNumber.trim().toUpperCase().replace(/-/g, "");
-    const nameTokens = Array.from(
-      new Set(student.fullName.toUpperCase().match(/[A-Z]{3,}/g) ?? [])
-    );
-    const courseTokens = Array.from(
-      new Set(
-        (student.course.toUpperCase().match(/[A-Z]{3,}/g) ?? []).filter(
-          (w) => !COURSE_STOP_WORDS.has(w)
-        )
-      )
-    );
-    return {
-      studentNumber: student.studentNumber,
-      cleanNumber,
-      fullName: student.fullName,
-      nameTokens,
-      courseTokens,
-    };
-  });
-}
-
-function tokenMatchesOcrWords(
-  target: string,
-  ocrWords: string[],
-  fuzzyMinLength: number
-): boolean {
-  for (const word of ocrWords) {
-    if (word === target) return true;
-    if (target.length >= fuzzyMinLength && isEditDistanceOne(target, word)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function hasPartialNumberMatch(
-  cleanNumber: string,
-  ocrDigits: string
-): boolean {
-  if (cleanNumber.length < 5 || ocrDigits.length < 4) return false;
-  for (let start = 0; start <= cleanNumber.length - 4; start++) {
-    const slice = cleanNumber.slice(start, start + 4);
-    if (ocrDigits.includes(slice)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function matchStudentByNameAndCourse(
-  ocrText: string,
-  index: StudentMatchEntry[]
-): { studentNumber: string; label: string } | null {
-  if (index.length === 0) return null;
-
-  const upper = ocrText.toUpperCase();
-  const ocrDigits = normalizeOcrDigits(upper).replace(/[^A-Z0-9]/g, "");
-
-  const partialMatches = index.filter((entry) =>
-    hasPartialNumberMatch(entry.cleanNumber, ocrDigits)
-  );
-  if (partialMatches.length === 1) {
-    return {
-      studentNumber: partialMatches[0].studentNumber,
-      label: partialMatches[0].fullName,
-    };
-  }
-
-  const ocrWords = upper.match(/[A-Z]{3,}/g) ?? [];
-  if (ocrWords.length === 0) return null;
-
-  let bestScore = 0;
-  let secondBestScore = 0;
-  let bestEntry: StudentMatchEntry | null = null;
-
-  for (const entry of index) {
-    let nameHits = 0;
-    let matchedFourPlusName = false;
-    for (const token of entry.nameTokens) {
-      if (tokenMatchesOcrWords(token, ocrWords, 4)) {
-        nameHits += 1;
-        if (token.length >= 4) {
-          matchedFourPlusName = true;
-        }
-      }
-    }
-
-    let courseHits = 0;
-    for (const token of entry.courseTokens) {
-      if (tokenMatchesOcrWords(token, ocrWords, 5)) {
-        courseHits += 1;
-      }
-    }
-
-    const qualified =
-      nameHits >= 2 ||
-      (nameHits >= 1 && courseHits >= 1) ||
-      (nameHits >= 1 && (index.length === 1 || matchedFourPlusName));
-    if (!qualified) {
-      continue;
-    }
-
-    const score = nameHits * 10 + courseHits * 4;
-    if (score > bestScore) {
-      secondBestScore = bestScore;
-      bestScore = score;
-      bestEntry = entry;
-    } else if (score > secondBestScore) {
-      secondBestScore = score;
-    }
-  }
-
-  if (bestEntry && bestScore > secondBestScore) {
-    return {
-      studentNumber: bestEntry.studentNumber,
-      label: bestEntry.fullName,
-    };
-  }
-
-  return null;
 }
 
 type CameraFacingMode = "user" | "environment";
@@ -457,7 +217,7 @@ let sharedStreamPromise: Promise<MediaStream> | null = null;
 let sharedWorker: Worker | null = null;
 let sharedWorkerPromise: Promise<Worker> | null = null;
 let sharedPsmSparse: string = "11";
-let sharedPsmBlock: string = "6";
+let sharedPsmAuto: string = "3";
 let unloadListenersRegistered = false;
 let releaseTimer: number | null = null;
 let activeScannerMounts = 0;
@@ -587,7 +347,7 @@ async function acquireOcrWorker(): Promise<Worker> {
   sharedWorkerPromise = (async () => {
     const { createWorker, PSM } = await import("tesseract.js");
     sharedPsmSparse = PSM.SPARSE_TEXT;
-    sharedPsmBlock = PSM.SINGLE_BLOCK;
+    sharedPsmAuto = PSM.AUTO;
     const worker = await createWorker("eng");
     await worker.setParameters({
       tessedit_pageseg_mode: PSM.SPARSE_TEXT,
@@ -643,6 +403,7 @@ export function CameraIdScanner({
   const [retryToken, setRetryToken] = useState<number>(0);
   const [photoScanning, setPhotoScanning] = useState<boolean>(false);
   const [photoFeedback, setPhotoFeedback] = useState<string | null>(null);
+  const [scanHint, setScanHint] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -887,16 +648,18 @@ export function CameraIdScanner({
           }
         }
 
-        // 2. Run fast anti-glare & sharpened Camera OCR across 4 prioritized passes
+        // 2. Run smooth channel-aware Camera OCR across 4 prioritized passes
         const worker = workerRef.current;
         if (!worker) return;
 
         const passMode = passCounterRef.current % 4;
         passCounterRef.current += 1;
 
-        const useCenterRoi = passMode !== 2;
-        const rotate180 = passMode === 3;
-        const invertContrast = passMode !== 1;
+        const useCenterRoi = passMode !== 3;
+        const preprocessMode: OcrPreprocessMode =
+          passMode === 2 ? "lum-normal" : "red-inverted";
+        const pageSegMode =
+          passMode === 1 ? sharedPsmAuto : sharedPsmSparse;
 
         let ocrWidth = Math.min(maxOcrWidth, targetWidth);
         let ocrHeight = Math.round((targetHeight / targetWidth) * ocrWidth);
@@ -916,11 +679,6 @@ export function CameraIdScanner({
             canvas.height = ocrHeight;
           }
 
-          ctx.save();
-          if (rotate180) {
-            ctx.translate(ocrWidth, ocrHeight);
-            ctx.rotate(Math.PI);
-          }
           ctx.drawImage(
             video,
             roiSrcX,
@@ -932,7 +690,6 @@ export function CameraIdScanner({
             ocrWidth,
             ocrHeight
           );
-          ctx.restore();
         } else {
           if (canvas.width !== ocrWidth || canvas.height !== ocrHeight) {
             canvas.width = ocrWidth;
@@ -942,16 +699,14 @@ export function CameraIdScanner({
         }
 
         await worker.setParameters({
-          tessedit_pageseg_mode: (passMode % 2 === 0
-            ? sharedPsmSparse
-            : sharedPsmBlock) as never,
+          tessedit_pageseg_mode: pageSegMode as never,
         });
 
         const meanLum = preprocessFrameForOcr(
           ctx,
           ocrWidth,
           ocrHeight,
-          invertContrast
+          preprocessMode
         );
         void adjustHardwareExposureForGlare(
           streamRef.current,
@@ -972,40 +727,56 @@ export function CameraIdScanner({
           : matchStudentByNameAndCourse(text, studentIndexRef.current);
 
         if (matchedKnown) {
+          setScanHint(null);
           triggerIfNotRecent(matchedKnown);
           return;
         }
 
         if (nameCourseMatch) {
+          setScanHint(null);
           triggerIfNotRecent(nameCourseMatch.studentNumber);
           return;
         }
 
         if (explicitId) {
+          setScanHint(null);
           triggerIfNotRecent(explicitId);
           return;
         }
 
         if (numericToken) {
           const now = Date.now();
+          const normalizedCandidate = numericToken
+            .trim()
+            .toUpperCase()
+            .replace(/[\s-]/g, "");
           const prev = consecutiveCandidateRef.current;
-          if (prev.code === numericToken && now - prev.at < 4000) {
+          if (prev.code === normalizedCandidate && now - prev.at < 8000) {
             const nextCount = prev.count + 1;
             consecutiveCandidateRef.current = {
-              code: numericToken,
+              code: normalizedCandidate,
               count: nextCount,
               at: now,
             };
             if (nextCount >= 2) {
               consecutiveCandidateRef.current = { code: "", count: 0, at: 0 };
+              setScanHint(null);
               triggerIfNotRecent(numericToken);
             }
           } else {
             consecutiveCandidateRef.current = {
-              code: numericToken,
+              code: normalizedCandidate,
               count: 1,
               at: now,
             };
+            setScanHint(`Verifying ID (${numericToken})...`);
+          }
+        } else {
+          const readableLen = text.replace(/[^A-Za-z0-9]/g, "").length;
+          if (readableLen >= 4) {
+            setScanHint("Reading ID text...");
+          } else if (Date.now() - consecutiveCandidateRef.current.at > 4000) {
+            setScanHint(null);
           }
         }
       } finally {
@@ -1022,6 +793,7 @@ export function CameraIdScanner({
       window.clearInterval(interval);
       consecutiveCandidateRef.current = { code: "", count: 0, at: 0 };
       passCounterRef.current = 0;
+      setScanHint(null);
     };
   }, [active, cameraState, ocrReady]);
 
@@ -1072,24 +844,30 @@ export function CameraIdScanner({
       workerRef.current = worker;
       setOcrReady(true);
 
-      preprocessFrameForOcr(ctx, canvas.width, canvas.height, false);
-      const {
-        data: { text },
-      } = await worker.recognize(canvas);
+      const tryModes: OcrPreprocessMode[] = ["red-inverted", "lum-normal"];
+      let detected: string | null = null;
 
-      const { matchedKnown, explicitId, numericToken } = extractCandidateIdCode(
-        text,
-        knownCodesRef.current
-      );
-      const nameCourseMatch = matchedKnown
-        ? null
-        : matchStudentByNameAndCourse(text, studentIndexRef.current);
+      for (const mode of tryModes) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        preprocessFrameForOcr(ctx, canvas.width, canvas.height, mode);
+        const {
+          data: { text },
+        } = await worker.recognize(canvas);
 
-      const detected =
-        matchedKnown ??
-        nameCourseMatch?.studentNumber ??
-        explicitId ??
-        numericToken;
+        const { matchedKnown, explicitId, numericToken } =
+          extractCandidateIdCode(text, knownCodesRef.current);
+        const nameCourseMatch = matchedKnown
+          ? null
+          : matchStudentByNameAndCourse(text, studentIndexRef.current);
+
+        detected =
+          matchedKnown ??
+          nameCourseMatch?.studentNumber ??
+          explicitId ??
+          numericToken;
+
+        if (detected) break;
+      }
 
       if (detected) {
         onScanRef.current(detected, snapshotUrl);
@@ -1142,7 +920,7 @@ export function CameraIdScanner({
             {cameraState === "starting"
               ? "Opening Camera..."
               : ocrReady
-                ? "Auto-Scanning Student ID..."
+                ? (scanHint ?? "Auto-Scanning Student ID...")
                 : "Loading ID Reader Engine..."}
           </div>
           <button

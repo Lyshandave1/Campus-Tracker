@@ -171,7 +171,7 @@ attendanceRouter.post("/scan", async (req: Request, res: Response) => {
           scan_type,
           attendance_status
         )
-        VALUES ($1, $2, CURRENT_DATE, 'TIME_IN', 'Present')
+        VALUES ($1, $2, CURRENT_DATE, 'TIME_IN', 'Time-In')
         RETURNING id, scan_type, attendance_status, recorded_at;
         `,
         [student.id, student.rfid_uid]
@@ -240,7 +240,7 @@ attendanceRouter.post("/scan", async (req: Request, res: Response) => {
           scan_type,
           attendance_status
         )
-        VALUES ($1, $2, CURRENT_DATE, 'TIME_OUT', 'Time-Out Recorded')
+        VALUES ($1, $2, CURRENT_DATE, 'TIME_OUT', 'Time-Out')
         RETURNING id, scan_type, attendance_status, recorded_at;
         `,
         [student.id, student.rfid_uid]

@@ -4,16 +4,8 @@ import {
   formatTimeWithSeconds,
   getScanResultStatus,
   statusBadgeClass,
-  type ScanResultTone,
 } from "../lib/formatters";
 import type { ScanSuccessResponse } from "../types/attendance";
-
-const BANNER_TONE_CLASS: Record<ScanResultTone, string> = {
-  success: "bg-emerald-600 text-white",
-  timeout: "bg-indigo-600 text-white",
-  duplicate: "bg-amber-500 text-white",
-  completed: "bg-emerald-700 text-white",
-};
 
 interface StudentScanResultViewProps {
   result: ScanSuccessResponse;
@@ -48,24 +40,11 @@ export function StudentScanResultView({
       aria-label="Student Attendance Confirmation"
       className="w-full bg-white border border-slate-200 rounded-lg overflow-hidden"
     >
-      {/* Scan Outcome Banner */}
-      <div
-        role="status"
-        className={`px-6 py-3 sm:px-8 ${BANNER_TONE_CLASS[status.tone]}`}
-      >
-        <p className="text-base sm:text-lg font-bold tracking-tight">
-          {status.headline}
-        </p>
-        {status.detail && (
-          <p className="text-xs sm:text-sm opacity-90 mt-0.5">{status.detail}</p>
-        )}
-      </div>
-
       {/* Student Identity Profile */}
       <div className="flex flex-col md:flex-row">
-        {/* Left Column: Enlarged Photo + Student Number */}
-        <div className="md:w-72 lg:w-80 shrink-0 bg-slate-50/80 border-b md:border-b-0 md:border-r border-slate-200 p-6 sm:p-8 flex flex-col items-center justify-center text-center">
-          <div className="w-44 h-52 sm:w-56 sm:h-64 rounded-md border border-slate-200 bg-white overflow-hidden mb-5 flex items-center justify-center">
+        {/* Left Column: Photo + Student Number */}
+        <div className="md:w-72 lg:w-80 shrink-0 bg-slate-50/80 border-b md:border-b-0 md:border-r border-slate-200 p-5 sm:p-6 flex flex-col items-center justify-center text-center">
+          <div className="w-40 h-44 sm:w-48 sm:h-52 rounded-md border border-slate-200 bg-white overflow-hidden mb-3.5 flex items-center justify-center">
             {displayPhotoUrl ? (
               <img
                 src={displayPhotoUrl}
@@ -89,25 +68,25 @@ export function StudentScanResultView({
             {student.fullName}
           </h2>
 
-          <div className="inline-flex items-center px-3 py-1.5 rounded bg-white border border-slate-200 text-sm font-mono font-semibold text-slate-800 tabular-nums">
+          <div className="inline-flex items-center px-3 py-1 rounded bg-white border border-slate-200 text-sm font-mono font-semibold text-slate-800 tabular-nums">
             ID: {student.studentNumber}
           </div>
         </div>
 
         {/* Right Column: Structured Academic & Attendance Details */}
-        <div className="flex-1 p-6 sm:p-8 lg:p-10 min-w-0">
-          <div className="hidden md:block pb-5 mb-6 border-b border-slate-200">
+        <div className="flex-1 p-5 sm:p-6 lg:p-7 min-w-0">
+          <div className="hidden md:block pb-3.5 mb-4 border-b border-slate-200">
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               {student.fullName}
             </h2>
           </div>
 
-          <dl className="grid grid-cols-2 gap-x-8 gap-y-6">
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-3.5">
             <div className="col-span-2 sm:col-span-1">
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Full Name
               </dt>
-              <dd className="mt-1 text-base sm:text-lg font-semibold text-slate-900 break-words">
+              <dd className="mt-0.5 text-base sm:text-lg font-semibold text-slate-900 break-words">
                 {student.fullName}
               </dd>
             </div>
@@ -116,7 +95,7 @@ export function StudentScanResultView({
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Student Number
               </dt>
-              <dd className="mt-1 text-base sm:text-lg font-mono font-semibold text-slate-900 tabular-nums">
+              <dd className="mt-0.5 text-base sm:text-lg font-mono font-semibold text-slate-900 tabular-nums">
                 {student.studentNumber}
               </dd>
             </div>
@@ -125,7 +104,7 @@ export function StudentScanResultView({
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Course / Program
               </dt>
-              <dd className="mt-1 text-base sm:text-lg font-semibold text-slate-900 break-words">
+              <dd className="mt-0.5 text-base sm:text-lg font-semibold text-slate-900 break-words">
                 {student.course}
               </dd>
             </div>
@@ -134,7 +113,7 @@ export function StudentScanResultView({
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Year Level
               </dt>
-              <dd className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
+              <dd className="mt-0.5 text-base sm:text-lg font-semibold text-slate-900">
                 {student.yearLevel}
               </dd>
             </div>
@@ -143,16 +122,16 @@ export function StudentScanResultView({
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Section
               </dt>
-              <dd className="mt-1 text-base sm:text-lg font-semibold text-slate-900">
+              <dd className="mt-0.5 text-base sm:text-lg font-semibold text-slate-900">
                 {student.section}
               </dd>
             </div>
 
-            <div className="col-span-2 pt-5 border-t border-slate-200">
+            <div className="col-span-2 pt-3.5 border-t border-slate-200">
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Attendance Status
               </dt>
-              <dd className="mt-2">
+              <dd className="mt-1.5">
                 <span
                   className={`inline-flex items-center px-3 py-1 rounded text-sm font-semibold border ${statusBadgeClass(
                     status.label

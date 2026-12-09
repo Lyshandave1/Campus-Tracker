@@ -130,7 +130,7 @@ describe("CampusTrack ID & RFID Attendance API", () => {
       section: "BSCS-3A",
     });
     expect(res.body.attendance.scanType).toBe("TIME_IN");
-    expect(res.body.attendance.attendanceStatus).toBe("Present");
+    expect(res.body.attendance.attendanceStatus).toBe("Time-In");
     expect(res.body.attendance.isCooldownDuplicate).toBe(false);
   });
 
@@ -154,7 +154,7 @@ describe("CampusTrack ID & RFID Attendance API", () => {
     expect(res.body.student.rfidUid).toBeNull();
     expect(res.body.student.studentNumber).toBe(OCR_ONLY_STUDENT_NUMBER);
     expect(res.body.attendance.scanType).toBe("TIME_IN");
-    expect(res.body.attendance.attendanceStatus).toBe("Present");
+    expect(res.body.attendance.attendanceStatus).toBe("Time-In");
   });
 
   it("POST /api/attendance/scan records TIME_OUT after cooldown elapses", async () => {
@@ -174,7 +174,7 @@ describe("CampusTrack ID & RFID Attendance API", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.attendance.scanType).toBe("TIME_OUT");
-    expect(res.body.attendance.attendanceStatus).toBe("Time-Out Recorded");
+    expect(res.body.attendance.attendanceStatus).toBe("Time-Out");
     expect(res.body.attendance.isCooldownDuplicate).toBe(false);
   });
 

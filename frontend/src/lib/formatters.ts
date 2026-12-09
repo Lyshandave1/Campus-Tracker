@@ -29,16 +29,16 @@ export function getScanResultStatus(a: AttendanceRecord): ScanResultStatus {
   }
   if (a.scanType === "TIME_OUT") {
     return {
-      label: "Time-Out Recorded",
+      label: "Time-Out",
       tone: "timeout",
       headline: "Time-Out naitala",
       detail: a.message,
     };
   }
   return {
-    label: "Present",
+    label: "Time-In",
     tone: "success",
-    headline: "Time-In naitala — Present",
+    headline: "Time-In naitala",
     detail: a.message,
   };
 }
@@ -80,9 +80,11 @@ export function formatDate(iso: string | null): string {
 
 export function statusBadgeClass(status: string): string {
   switch (status) {
+    case "Time-In":
     case "Present":
     case "Attendance Completed":
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "Time-Out":
     case "Time-Out Recorded":
       return "bg-indigo-50 text-indigo-700 border-indigo-200";
     case "Late":
