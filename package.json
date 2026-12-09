@@ -1,0 +1,13 @@
+{
+  "name": "campustrack",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "npx --yes concurrently -n backend,frontend -c blue,green \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "db:init": "npm --prefix backend run db:init",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "test": "npm --prefix backend run test"
+  }
+}

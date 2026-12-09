@@ -1,0 +1,213 @@
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import type { NextFunction, Request, Response } from "express";
+import { pool } from "../db/index.js";
+
+export type UserRole = "admin" | "teacher";
+
+export interface AuthenticatedUser {
+  id: number;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  department: string | null;
+  accountStatus: "active" | "disabled";
+}
+
+export interface AuthenticatedRequest extends Request {
+  user?: AuthenticatedUser;
+}
+
+const SESSION_COOKIE_NAME = "ct_session";
+const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+
+function getSessionSecret(): string {
+  const explicit = process.env.SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+  const dbUrl = process.env.DATABASE_URL ?? "campustrack-dev-secret";
+  return createHash("sha256").update(`ct-session:${dbUrl}`).digest("hex");
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const derived = scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+
+  const actualBuf = scryptSync(password, salt, 64);
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export function hashResetToken(rawToken: string): string {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
+
+interface SessionPayload {
+  userId: number;
+  role: UserRole;
+  exp: number;
+}
+
+export function createSessionToken(userId: number, role: UserRole): string {
+  const payload: SessionPayload = {
+    userId,
+    role,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", getSessionSecret())
+    .update(encoded)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifySessionToken(token: string): SessionPayload | null {
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const encoded = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  if (!encoded || !providedSig) return null;
+
+  const expectedSig = createHmac("sha256", getSessionSecret())
+    .update(encoded)
+    .digest("base64url");
+
+  const providedBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8")
+    ) as SessionPayload;
+    if (
+      typeof parsed.userId !== "number" ||
+      (parsed.role !== "admin" && parsed.role !== "teacher") ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp < Date.now()
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) return {};
+  const result: Record<string, string> = {};
+  for (const part of cookieHeader.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      result[key] = decodeURIComponent(val);
+    }
+  }
+  return result;
+}
+
+export function setSessionCookie(res: Response, token: string): void {
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_TTL_MS,
+  });
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  });
+}
+
+export function requireAuth(allowedRoles?: UserRole[]) {
+  return async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const cookies = parseCookies(req.headers.cookie);
+      const token = cookies[SESSION_COOKIE_NAME];
+      if (!token) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+
+      const payload = verifySessionToken(token);
+      if (!payload) {
+        clearSessionCookie(res);
+        res.status(401).json({ error: "Session expired. Please sign in again." });
+        return;
+      }
+
+      const result = await pool.query<{
+        id: number;
+        email: string;
+        full_name: string;
+        role: UserRole;
+        department: string | null;
+        account_status: "active" | "disabled";
+      }>(
+        `
+        SELECT id, email, full_name, role, department, account_status
+        FROM users
+        WHERE id = $1
+        LIMIT 1
+        `,
+        [payload.userId]
+      );
+
+      if (result.rowCount === 0) {
+        clearSessionCookie(res);
+        res.status(401).json({ error: "Account not found." });
+        return;
+      }
+
+      const row = result.rows[0];
+      if (row.account_status !== "active") {
+        clearSessionCookie(res);
+        res.status(403).json({ error: "This account has been disabled." });
+        return;
+      }
+
+      if (allowedRoles && !allowedRoles.includes(row.role)) {
+        res.status(403).json({ error: "Access denied for your role." });
+        return;
+      }
+
+      req.user = {
+        id: row.id,
+        email: row.email,
+        fullName: row.full_name,
+        role: row.role,
+        department: row.department,
+        accountStatus: row.account_status,
+      };
+      next();
+    } catch (error) {
+      console.error("[CampusTrack] Auth middleware error:", error);
+      res.status(500).json({ error: "Authentication check failed." });
+    }
+  };
+}
