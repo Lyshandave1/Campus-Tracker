@@ -44,9 +44,13 @@ CREATE TABLE IF NOT EXISTS users (
   department VARCHAR(120),
   avatar_url TEXT,
   account_status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'disabled')),
+  token_version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_users_lower_email
+  ON users(LOWER(email));
 
 CREATE TABLE IF NOT EXISTS teacher_assignments (
   id SERIAL PRIMARY KEY,
@@ -73,6 +77,22 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 
 CREATE INDEX IF NOT EXISTS idx_password_reset_user
   ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_password_reset_expires
+  ON password_reset_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS security_audit_logs (
+  id SERIAL PRIMARY KEY,
+  event_type VARCHAR(80) NOT NULL,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_email VARCHAR(160),
+  ip_address VARCHAR(64),
+  user_agent VARCHAR(255),
+  details JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_audit_created
+  ON security_audit_logs(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS system_settings (
   key VARCHAR(80) PRIMARY KEY,

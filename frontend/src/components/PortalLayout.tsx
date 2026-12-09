@@ -103,16 +103,6 @@ export function PortalLayout({
         </button>
       </div>
 
-      {/* Sidebar User Summary (Teacher Name & Department) */}
-      {user.role === "teacher" && (
-        <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-          <p className="text-sm font-semibold text-slate-900 truncate">
-            {user.fullName}
-          </p>
-          <p className="text-xs text-slate-500 truncate mt-0.5">{subtitle}</p>
-        </div>
-      )}
-
       {/* Main Navigation */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
         {navItems.map((item) => {

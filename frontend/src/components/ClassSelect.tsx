@@ -1,5 +1,7 @@
+import { BookOpen } from "lucide-react";
 import { formatClassLabel } from "../lib/formatters";
 import type { TeacherAssignment } from "../types/portal";
+import { ModernSelect } from "./ModernSelect";
 
 interface ClassSelectProps {
   classes: TeacherAssignment[];
@@ -15,21 +17,20 @@ export function ClassSelect({
   className = "",
 }: ClassSelectProps) {
   return (
-    <div className={className}>
-      <label className="block text-xs font-medium text-slate-500 mb-1">
-        Section / Subject
-      </label>
-      <select
-        value={selectedClassId ?? ""}
-        onChange={(e) => onSelectClassId(Number(e.target.value))}
-        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
-      >
-        {classes.map((c) => (
-          <option key={c.id} value={c.id}>
-            {formatClassLabel(c)}
-          </option>
-        ))}
-      </select>
-    </div>
+    <ModernSelect
+      label="Section / Subject"
+      value={selectedClassId !== null ? String(selectedClassId) : ""}
+      options={classes
+        .filter((c): c is TeacherAssignment & { id: number } => c.id != null)
+        .map((c) => ({
+          value: String(c.id),
+          label: formatClassLabel(c),
+        }))}
+      onChange={(nextVal) => onSelectClassId(Number(nextVal))}
+      placeholder="No sections assigned yet"
+      leadingIcon={<BookOpen className="w-4 h-4" />}
+      disabled={classes.length === 0}
+      className={className}
+    />
   );
 }

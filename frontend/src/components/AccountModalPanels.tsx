@@ -6,8 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import { Camera, Pencil, Trash2 } from "lucide-react";
-import { formatCourseShort } from "../lib/formatters";
-import type { AuthUser, TeacherAssignment } from "../types/portal";
+import { apiFetch, setTabSessionToken } from "../lib/api";
+import type { AuthUser } from "../types/portal";
 import { Modal } from "./Modal";
 import { PasswordInput } from "./PasswordInput";
 import { UserAvatar } from "./UserAvatar";
@@ -76,14 +76,12 @@ function compressAvatarImage(file: File): Promise<string> {
 
 interface ProfileModalProps {
   user: AuthUser;
-  assignments?: TeacherAssignment[];
   onUserUpdated: (user: AuthUser) => void;
   onClose: () => void;
 }
 
 export function ProfileModal({
   user,
-  assignments = [],
   onUserUpdated,
   onClose,
 }: ProfileModalProps) {
@@ -155,7 +153,7 @@ export function ProfileModal({
 
     setSaving(true);
     try {
-      const res = await fetch("/api/auth/profile", {
+      const res = await apiFetch("/api/auth/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -389,42 +387,6 @@ export function ProfileModal({
               </dd>
             </div>
           </dl>
-
-          {user.role === "teacher" && (
-            <div className="mt-5 pt-5 border-t border-slate-200">
-              <h4 className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-3">
-                Assigned Sections &amp; Subjects
-              </h4>
-              {assignments.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  No sections assigned yet. Ask the administrator to assign your
-                  classes.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {assignments.map((a, idx) => (
-                    <div
-                      key={a.id ?? idx}
-                      className="px-3.5 py-2.5 rounded-md border border-slate-200 bg-slate-50 text-sm flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <span
-                        className="font-medium text-slate-900"
-                        title={a.course}
-                      >
-                        {formatCourseShort(a.course)} — {a.yearLevel} • Section{" "}
-                        {a.section}
-                      </span>
-                      {a.subject && (
-                        <span className="text-xs font-medium text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
-                          {a.subject}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </>
       )}
     </Modal>
@@ -449,10 +411,14 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
     e.preventDefault();
     setFieldError(null);
 
-    if (newPassword.length < 6) {
+    if (
+      newPassword.length < 8 ||
+      !/[A-Za-z]/.test(newPassword) ||
+      !/\d/.test(newPassword)
+    ) {
       setFieldError({
         field: "new",
-        text: "New password must be at least 6 characters.",
+        text: "New password must be at least 8 characters and include a letter and a number.",
       });
       return;
     }
@@ -466,13 +432,14 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
     setSaving(true);
     try {
-      const res = await fetch("/api/auth/change-password", {
+      const res = await apiFetch("/api/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         message?: string;
+        token?: string;
         error?: string;
       };
       if (!res.ok) {
@@ -481,6 +448,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           text: data.error || "Failed to update password.",
         });
         return;
+      }
+      if (data.token) {
+        setTabSessionToken(data.token);
       }
       onClose();
     } catch {
@@ -530,8 +500,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </label>
           <PasswordInput
             required
-            minLength={6}
+            minLength={8}
             autoComplete="new-password"
+            placeholder="Min. 8 chars (letter + number)"
             value={newPassword}
             onChange={(val) => {
               setNewPassword(val);
@@ -552,8 +523,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </label>
           <PasswordInput
             required
-            minLength={6}
+            minLength={8}
             autoComplete="new-password"
+            placeholder="Min. 8 chars (letter + number)"
             value={confirmPassword}
             onChange={(val) => {
               setConfirmPassword(val);

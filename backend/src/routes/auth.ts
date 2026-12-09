@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../db/index.js";
+import { logSecurityEvent } from "../lib/auditLog.js";
 import {
   clearSessionCookie,
   createSessionToken,
@@ -9,11 +10,22 @@ import {
   hashResetToken,
   requireAuth,
   setSessionCookie,
+  verifyDummyPassword,
   verifyPassword,
   type AuthenticatedRequest,
   type UserRole,
 } from "../lib/auth.js";
 import { emitPortalEvent } from "../lib/events.js";
+import {
+  checkLoginLockout,
+  clearFailedLogins,
+  createRateLimiter,
+  recordFailedLogin,
+} from "../lib/rateLimit.js";
+import {
+  hasValidImageMagicBytes,
+  strongPasswordSchema,
+} from "../lib/security.js";
 
 const AVATAR_DATA_URL_REGEX =
   /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -25,12 +37,17 @@ const updateProfileSchema = z.object({
     .min(2, "Full name must be at least 2 characters.")
     .max(200, "Full name is too long."),
   email: z.string().trim().email("Enter a valid email address.").max(160),
-  department: z.string().trim().max(120, "Department is too long.").optional().nullable(),
+  department: z
+    .string()
+    .trim()
+    .max(120, "Department is too long.")
+    .optional()
+    .nullable(),
   avatarUrl: z
     .string()
     .max(500_000, "Avatar image is too large.")
     .refine(
-      (val) => AVATAR_DATA_URL_REGEX.test(val),
+      (val) => AVATAR_DATA_URL_REGEX.test(val) && hasValidImageMagicBytes(val),
       "Avatar must be a valid PNG, JPEG, or WebP image."
     )
     .optional()
@@ -38,33 +55,49 @@ const updateProfileSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address."),
-  password: z.string().min(1, "Password is required."),
+  email: z.string().trim().email("Enter a valid email address.").max(160),
+  password: z.string().min(1, "Password is required.").max(128),
 });
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, "Current password is required."),
-  newPassword: z
-    .string()
-    .min(6, "New password must be at least 6 characters.")
-    .max(128),
+  currentPassword: z.string().min(1, "Current password is required.").max(128),
+  newPassword: strongPasswordSchema,
 });
 
 const forgotPasswordSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address."),
+  email: z.string().trim().email("Enter a valid email address.").max(160),
 });
 
 const resetPasswordSchema = z.object({
-  token: z.string().trim().min(10, "Invalid reset token."),
-  newPassword: z
-    .string()
-    .min(6, "New password must be at least 6 characters.")
-    .max(128),
+  token: z.string().trim().min(10, "Invalid reset token.").max(256),
+  newPassword: strongPasswordSchema,
+});
+
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  keyPrefix: "auth-login",
+  message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
+});
+
+const recoveryRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keyPrefix: "auth-recovery",
+  message:
+    "Too many password recovery attempts. Please wait 15 minutes and try again.",
+});
+
+const changePasswordRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keyPrefix: "auth-change-pw",
+  message: "Too many password change attempts. Please try again later.",
 });
 
 export const authRouter = Router();
 
-authRouter.post("/login", async (req, res: Response) => {
+authRouter.post("/login", loginRateLimiter, async (req, res: Response) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0].message });
@@ -72,6 +105,21 @@ authRouter.post("/login", async (req, res: Response) => {
   }
 
   const normalizedEmail = parsed.data.email.toLowerCase();
+
+  const lockout = checkLoginLockout(normalizedEmail);
+  if (lockout.locked) {
+    res.setHeader("Retry-After", String(lockout.retryAfterSeconds));
+    logSecurityEvent({
+      eventType: "LOGIN_LOCKED",
+      req,
+      actorEmail: normalizedEmail,
+    });
+    res.status(429).json({
+      error:
+        "Too many failed sign-in attempts for this account. Please try again in 15 minutes.",
+    });
+    return;
+  }
 
   try {
     const result = await pool.query<{
@@ -83,9 +131,10 @@ authRouter.post("/login", async (req, res: Response) => {
       department: string | null;
       avatar_url: string | null;
       account_status: "active" | "disabled";
+      token_version: number;
     }>(
       `
-      SELECT id, email, password_hash, full_name, role, department, avatar_url, account_status
+      SELECT id, email, password_hash, full_name, role, department, avatar_url, account_status, token_version
       FROM users
       WHERE LOWER(email) = $1
       LIMIT 1
@@ -94,27 +143,66 @@ authRouter.post("/login", async (req, res: Response) => {
     );
 
     if (result.rowCount === 0) {
+      verifyDummyPassword(parsed.data.password);
+      recordFailedLogin(normalizedEmail);
+      logSecurityEvent({
+        eventType: "LOGIN_FAILED",
+        req,
+        actorEmail: normalizedEmail,
+        details: { reason: "invalid_credentials" },
+      });
       res.status(401).json({ error: "Invalid email or password." });
       return;
     }
 
     const user = result.rows[0];
     if (!verifyPassword(parsed.data.password, user.password_hash)) {
+      const { lockedNow } = recordFailedLogin(normalizedEmail);
+      logSecurityEvent({
+        eventType: lockedNow ? "LOGIN_LOCKED" : "LOGIN_FAILED",
+        req,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        details: { reason: "invalid_password" },
+      });
       res.status(401).json({ error: "Invalid email or password." });
       return;
     }
 
     if (user.account_status !== "active") {
+      logSecurityEvent({
+        eventType: "LOGIN_FAILED",
+        req,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        details: { reason: "account_disabled" },
+      });
       res.status(403).json({
         error: "This account is currently disabled. Contact the administrator.",
       });
       return;
     }
 
-    const token = createSessionToken(user.id, user.role);
-    setSessionCookie(res, token);
+    clearFailedLogins(normalizedEmail);
+    const token = createSessionToken(user.id, user.role, user.token_version);
+    const isTabSession = req.headers["x-tab-session"] === "1";
+    if (isTabSession) {
+      // Never set a browser-wide cookie for per-tab sessions so tabs stay isolated
+      clearSessionCookie(res);
+    } else {
+      setSessionCookie(res, token);
+    }
+
+    logSecurityEvent({
+      eventType: "LOGIN_SUCCESS",
+      req,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      details: { role: user.role },
+    });
 
     res.status(200).json({
+      token,
       user: {
         id: user.id,
         email: user.email,
@@ -131,8 +219,9 @@ authRouter.post("/login", async (req, res: Response) => {
   }
 });
 
-authRouter.post("/logout", (_req, res: Response) => {
+authRouter.post("/logout", (req, res: Response) => {
   clearSessionCookie(res);
+  logSecurityEvent({ eventType: "LOGOUT", req });
   res.status(200).json({ ok: true });
 });
 
@@ -140,7 +229,18 @@ authRouter.get(
   "/me",
   requireAuth(),
   (req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json({ user: req.user! });
+    const u = req.user!;
+    res.status(200).json({
+      user: {
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        role: u.role,
+        department: u.department,
+        avatarUrl: u.avatarUrl,
+        accountStatus: u.accountStatus,
+      },
+    });
   }
 );
 
@@ -171,7 +271,9 @@ authRouter.patch(
         [normalizedEmail, currentUser.id]
       );
       if ((conflict.rowCount ?? 0) > 0) {
-        res.status(409).json({ error: "That email address is already in use." });
+        res
+          .status(409)
+          .json({ error: "That email address is already in use." });
         return;
       }
 
@@ -235,6 +337,7 @@ authRouter.patch(
 
 authRouter.post(
   "/change-password",
+  changePasswordRateLimiter,
   requireAuth(),
   async (req: AuthenticatedRequest, res: Response) => {
     const parsed = changePasswordSchema.safeParse(req.body);
@@ -250,18 +353,49 @@ authRouter.post(
       );
       if (
         userRes.rowCount === 0 ||
-        !verifyPassword(parsed.data.currentPassword, userRes.rows[0].password_hash)
+        !verifyPassword(
+          parsed.data.currentPassword,
+          userRes.rows[0].password_hash
+        )
       ) {
         res.status(400).json({ error: "Current password is incorrect." });
         return;
       }
 
-      await pool.query(
-        "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
+      // Bump token_version to revoke all other active sessions for this user
+      const updated = await pool.query<{ token_version: number }>(
+        `
+        UPDATE users
+        SET password_hash = $1,
+            token_version = token_version + 1,
+            updated_at = NOW()
+        WHERE id = $2
+        RETURNING token_version
+        `,
         [hashPassword(parsed.data.newPassword), req.user!.id]
       );
 
-      res.status(200).json({ message: "Password updated successfully." });
+      const nextVersion = updated.rows[0]?.token_version ?? req.user!.tokenVersion + 1;
+      const freshToken = createSessionToken(
+        req.user!.id,
+        req.user!.role,
+        nextVersion
+      );
+      if (req.headers["x-tab-session"] !== "1") {
+        setSessionCookie(res, freshToken);
+      }
+
+      logSecurityEvent({
+        eventType: "PASSWORD_CHANGED",
+        req,
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+      });
+
+      res.status(200).json({
+        message: "Password updated successfully.",
+        token: freshToken,
+      });
     } catch (error) {
       console.error("[CampusTrack] Change password error:", error);
       res.status(500).json({ error: "Failed to update password." });
@@ -269,110 +403,147 @@ authRouter.post(
   }
 );
 
-authRouter.post("/forgot-password", async (req, res: Response) => {
-  const parsed = forgotPasswordSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0].message });
-    return;
-  }
+authRouter.post(
+  "/forgot-password",
+  recoveryRateLimiter,
+  async (req, res: Response) => {
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0].message });
+      return;
+    }
 
-  const normalizedEmail = parsed.data.email.toLowerCase();
+    const normalizedEmail = parsed.data.email.toLowerCase();
 
-  try {
-    const userRes = await pool.query<{ id: number; account_status: string }>(
-      "SELECT id, account_status FROM users WHERE LOWER(email) = $1 LIMIT 1",
-      [normalizedEmail]
-    );
+    try {
+      const userRes = await pool.query<{ id: number; account_status: string }>(
+        "SELECT id, account_status FROM users WHERE LOWER(email) = $1 LIMIT 1",
+        [normalizedEmail]
+      );
 
-    if ((userRes.rowCount ?? 0) === 0 || userRes.rows[0].account_status !== "active") {
+      logSecurityEvent({
+        eventType: "PASSWORD_RESET_REQUESTED",
+        req,
+        actorUserId: userRes.rows[0]?.id ?? null,
+        actorEmail: normalizedEmail,
+      });
+
+      if (
+        (userRes.rowCount ?? 0) === 0 ||
+        userRes.rows[0].account_status !== "active"
+      ) {
+        res.status(200).json({
+          message:
+            "If an active account exists for that email, a password reset link has been generated.",
+        });
+        return;
+      }
+
+      const rawToken = randomBytes(24).toString("hex");
+      const tokenHash = hashResetToken(rawToken);
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      await pool.query(
+        `
+        INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+        VALUES ($1, $2, $3)
+        `,
+        [userRes.rows[0].id, tokenHash, expiresAt.toISOString()]
+      );
+
       res.status(200).json({
         message:
           "If an active account exists for that email, a password reset link has been generated.",
+        ...(process.env.NODE_ENV !== "production"
+          ? { devResetToken: rawToken }
+          : {}),
       });
+    } catch (error) {
+      console.error("[CampusTrack] Forgot password error:", error);
+      res
+        .status(500)
+        .json({ error: "Failed to process password reset request." });
+    }
+  }
+);
+
+authRouter.post(
+  "/reset-password",
+  recoveryRateLimiter,
+  async (req, res: Response) => {
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0].message });
       return;
     }
 
-    const rawToken = randomBytes(24).toString("hex");
-    const tokenHash = hashResetToken(rawToken);
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const tokenHash = hashResetToken(parsed.data.token);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
 
-    await pool.query(
-      `
-      INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
-      VALUES ($1, $2, $3)
-      `,
-      [userRes.rows[0].id, tokenHash, expiresAt.toISOString()]
-    );
+      const tokenRes = await client.query<{
+        id: number;
+        user_id: number;
+      }>(
+        `
+        SELECT id, user_id
+        FROM password_reset_tokens
+        WHERE token_hash = $1
+          AND used_at IS NULL
+          AND expires_at > NOW()
+        LIMIT 1
+        FOR UPDATE
+        `,
+        [tokenHash]
+      );
 
-    res.status(200).json({
-      message:
-        "If an active account exists for that email, a password reset link has been generated.",
-      ...(process.env.NODE_ENV !== "production"
-        ? { devResetToken: rawToken }
-        : {}),
-    });
-  } catch (error) {
-    console.error("[CampusTrack] Forgot password error:", error);
-    res.status(500).json({ error: "Failed to process password reset request." });
-  }
-});
+      if ((tokenRes.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        res.status(400).json({
+          error: "Reset link is invalid or has expired. Request a new one.",
+        });
+        return;
+      }
 
-authRouter.post("/reset-password", async (req, res: Response) => {
-  const parsed = resetPasswordSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0].message });
-    return;
-  }
+      const { user_id: userId } = tokenRes.rows[0];
 
-  const tokenHash = hashResetToken(parsed.data.token);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+      // Update password and revoke all existing sessions for this user
+      await client.query(
+        `
+        UPDATE users
+        SET password_hash = $1,
+            token_version = token_version + 1,
+            updated_at = NOW()
+        WHERE id = $2
+        `,
+        [hashPassword(parsed.data.newPassword), userId]
+      );
 
-    const tokenRes = await client.query<{
-      id: number;
-      user_id: number;
-    }>(
-      `
-      SELECT id, user_id
-      FROM password_reset_tokens
-      WHERE token_hash = $1
-        AND used_at IS NULL
-        AND expires_at > NOW()
-      LIMIT 1
-      `,
-      [tokenHash]
-    );
+      // Invalidate all unused reset tokens for this user
+      await client.query(
+        "UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL",
+        [userId]
+      );
 
-    if ((tokenRes.rowCount ?? 0) === 0) {
+      await client.query("COMMIT");
+
+      logSecurityEvent({
+        eventType: "PASSWORD_RESET_COMPLETED",
+        req,
+        actorUserId: userId,
+      });
+
+      res.status(200).json({
+        message:
+          "Password reset complete. You can now sign in with your new password.",
+      });
+    } catch (error) {
       await client.query("ROLLBACK");
-      res.status(400).json({
-        error: "Reset link is invalid or has expired. Request a new one.",
-      });
-      return;
+      console.error("[CampusTrack] Reset password error:", error);
+      res.status(500).json({ error: "Failed to reset password." });
+    } finally {
+      client.release();
     }
-
-    const { id: tokenId, user_id: userId } = tokenRes.rows[0];
-
-    await client.query(
-      "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2",
-      [hashPassword(parsed.data.newPassword), userId]
-    );
-
-    await client.query(
-      "UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1",
-      [tokenId]
-    );
-
-    await client.query("COMMIT");
-    res.status(200).json({
-      message: "Password reset complete. You can now sign in with your new password.",
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-    console.error("[CampusTrack] Reset password error:", error);
-    res.status(500).json({ error: "Failed to reset password." });
-  } finally {
-    client.release();
   }
-});
+);

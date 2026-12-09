@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  Mail,
+} from "lucide-react";
+import { AuthLayout } from "../../components/AuthLayout";
 
 interface ForgotPasswordPageProps {
   onNavigateLogin: () => void;
@@ -52,76 +60,99 @@ export function ForgotPasswordPage({
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 flex flex-col justify-center px-4 py-8">
-      <div className="w-full max-w-md mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 shadow-sm">
-        <h1 className="text-lg font-bold text-slate-900">Forgot Password</h1>
-        <p className="text-sm text-slate-500 mt-1 mb-5">
-          Enter your registered email address to generate a password reset link.
-        </p>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="forgot-email"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
-              Email
-            </label>
+    <AuthLayout
+      title="Forgot your password?"
+      subtitle="Enter your registered school email address and we'll generate a password reset link."
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <label
+            htmlFor="forgot-email"
+            className="block text-sm font-semibold text-slate-700 mb-1.5"
+          >
+            Email address
+          </label>
+          <div className="relative">
+            <span className="pointer-events-none absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+              <Mail className="w-4 h-4" />
+            </span>
             <input
               id="forgot-email"
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@school.edu"
-              className={`w-full px-3 py-2.5 rounded-md border text-sm text-slate-900 focus:outline-none focus:ring-1 min-h-[44px] ${
+              className={`w-full pl-10 pr-3.5 h-12 rounded-xl border bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:bg-white focus:outline-none focus:ring-2 ${
                 error
-                  ? "border-red-400 focus:ring-red-500 focus:border-red-500"
-                  : "border-slate-300 focus:ring-blue-500 focus:border-blue-500"
+                  ? "border-red-300 focus:ring-red-500/20 focus:border-red-500"
+                  : "border-slate-200 focus:ring-blue-600/20 focus:border-blue-600"
               }`}
             />
-            {error && (
-              <p className="mt-1.5 text-xs text-red-600" role="alert">
-                {error}
+          </div>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-medium text-red-700"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {result && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-800 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+              <p className="text-xs sm:text-sm leading-relaxed">
+                {result.message}
               </p>
+            </div>
+            {result.devResetToken && (
+              <button
+                type="button"
+                onClick={() => onNavigateReset(result.devResetToken!)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 ml-6"
+              >
+                Open Password Reset Form
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
+        )}
 
-          {result && (
-            <div className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md p-3 space-y-2">
-              <p>{result.message}</p>
-              {result.devResetToken && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateReset(result.devResetToken!)}
-                  className="inline-block text-xs font-semibold text-blue-700 underline hover:text-blue-800"
-                >
-                  Open Password Reset Form
-                </button>
-              )}
-            </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full h-12 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white text-sm font-semibold shadow-sm shadow-blue-700/20 transition-all disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Sending...
+            </>
+          ) : (
+            <>
+              Request Reset Link
+              <ArrowRight className="w-4 h-4" />
+            </>
           )}
+        </button>
+      </form>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-60 min-h-[44px]"
-          >
-            {submitting ? "Sending..." : "Request Reset Link"}
-          </button>
-        </form>
-
-        <div className="mt-5 pt-4 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={onNavigateLogin}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-900"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Sign In
-          </button>
-        </div>
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={onNavigateLogin}
+          className="w-full h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Sign In
+        </button>
       </div>
-    </div>
+    </AuthLayout>
   );
 }

@@ -12,6 +12,9 @@ export async function initializeSchema(): Promise<void> {
 
   await pool.query(schemaSql);
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT");
+  await pool.query(
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1"
+  );
 
   const existingAdmin = await pool.query<{ id: number }>(
     "SELECT id FROM users WHERE role = 'admin' LIMIT 1"

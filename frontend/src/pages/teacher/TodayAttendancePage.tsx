@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardCheck, Download } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Download,
+  Search,
+  UserX,
+  Users,
+} from "lucide-react";
 import { ClassSelect } from "../../components/ClassSelect";
+import { DatePicker } from "../../components/DatePicker";
 import { EmptyState } from "../../components/EmptyState";
+import { ModernSelect } from "../../components/ModernSelect";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
+import { apiFetch } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import {
   formatTime,
@@ -74,7 +85,7 @@ export function TodayAttendancePage({
     }
 
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         signal: controller.signal,
         cache: "no-store",
       });
@@ -117,7 +128,7 @@ export function TodayAttendancePage({
     if (!selectedClassId) return;
     setUpdatingId(studentId);
     try {
-      const res = await fetch(`/api/teacher/attendance/${studentId}`, {
+      const res = await apiFetch(`/api/teacher/attendance/${studentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -143,10 +154,36 @@ export function TodayAttendancePage({
     }
   };
 
+  const summaryCounts = useMemo(() => {
+    let present = 0;
+    let lateOrExcused = 0;
+    let absentOrUnscanned = 0;
+    for (const row of todayRows) {
+      if (
+        row.status === "Present" ||
+        row.status === "Time-In" ||
+        row.status === "Time-Out" ||
+        row.status === "Attendance Completed"
+      ) {
+        present += 1;
+      } else if (row.status === "Late" || row.status === "Excused") {
+        lateOrExcused += 1;
+      } else {
+        absentOrUnscanned += 1;
+      }
+    }
+    return {
+      total: todayRows.length,
+      present,
+      lateOrExcused,
+      absentOrUnscanned,
+    };
+  }, [todayRows]);
+
   const handleExportToday = () => {
-    if (!selectedClass) return;
+    const sectionLabel = selectedClass?.section || "all";
     downloadCsv(
-      `attendance-${selectedClass.section}-${todayDate}.csv`,
+      `attendance-${sectionLabel}-${todayDate}.csv`,
       [
         "Date",
         "Student Number",
@@ -163,10 +200,10 @@ export function TodayAttendancePage({
         todayDate,
         r.studentNumber,
         r.fullName,
-        selectedClass.course,
-        selectedClass.yearLevel,
-        selectedClass.section,
-        selectedClass.subject,
+        selectedClass?.course ?? "",
+        selectedClass?.yearLevel ?? "",
+        selectedClass?.section ?? "",
+        selectedClass?.subject ?? "",
         formatTime(r.timeIn),
         formatTime(r.timeOut),
         r.status,
@@ -175,67 +212,123 @@ export function TodayAttendancePage({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 flex-1">
+    <div className="space-y-5">
+      {/* Summary KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 leading-tight">
+              Total Students
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">
+              {summaryCounts.total}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 whitespace-nowrap">
+              Present
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums mt-0.5">
+              {summaryCounts.present}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 leading-tight">
+              Late / Excused
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-amber-700 tabular-nums mt-0.5">
+              {summaryCounts.lateOrExcused}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <UserX className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 whitespace-nowrap">
+              Absent
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">
+              {summaryCounts.absentOrUnscanned}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Attendance Card */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-5 bg-slate-50/80 border-b border-slate-200/80 flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 flex-1">
             <ClassSelect
               classes={classes}
               selectedClassId={selectedClassId}
               onSelectClassId={onSelectClassId}
-              className="w-full sm:w-auto sm:min-w-[280px]"
+              className="sm:col-span-2 lg:col-span-4"
             />
 
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                Date
-              </label>
-              <input
-                type="date"
-                value={todayDate}
-                onChange={(e) => setTodayDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
-              />
-            </div>
+            <DatePicker
+              label="Date"
+              value={todayDate}
+              onChange={setTodayDate}
+              className="lg:col-span-2"
+            />
 
-            <div className="sm:col-span-2 lg:w-56">
-              <label className="block text-xs font-medium text-slate-500 mb-1">
+            <div className="lg:col-span-4">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
                 Search Student
               </label>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Name or Student No."
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
-              />
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
+                  <Search className="w-4 h-4" />
+                </span>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Name or Student No."
+                  className="w-full pl-9 pr-3 h-11 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                Status
-              </label>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
-              >
-                <option value="ALL">All Status</option>
-                <option value="Time-In">Time-In</option>
-                <option value="Time-Out">Time-Out</option>
-                <option value="Not Yet Scanned">Not Yet Scanned</option>
-                <option value="Late">Late</option>
-                <option value="Excused">Excused</option>
-                <option value="Absent">Absent</option>
-              </select>
-            </div>
+            <ModernSelect
+              label="Status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "ALL", label: "All Status" },
+                { value: "Time-In", label: "Time-In" },
+                { value: "Time-Out", label: "Time-Out" },
+                { value: "Not Yet Scanned", label: "Not Yet Scanned" },
+                { value: "Late", label: "Late" },
+                { value: "Excused", label: "Excused" },
+                { value: "Absent", label: "Absent" },
+              ]}
+              className="lg:col-span-2"
+            />
           </div>
 
           <button
             type="button"
             onClick={handleExportToday}
-            disabled={filteredTodayRows.length === 0}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
+            className="w-full xl:w-auto inline-flex items-center justify-center gap-2 px-4 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all shrink-0"
           >
             <Download className="w-4 h-4" />
             Export CSV
@@ -243,59 +336,69 @@ export function TodayAttendancePage({
         </div>
 
         {!hasLoaded ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
+          <div className="p-8 text-sm text-slate-500 text-center">
             Loading class attendance...
           </div>
         ) : filteredTodayRows.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
-            message="No students found for this section."
+            title={
+              classes.length === 0
+                ? "No Assigned Sections Yet"
+                : "No Attendance Records"
+            }
+            message={
+              classes.length === 0
+                ? "Ask the school administrator to assign your sections and subjects to start tracking attendance."
+                : "No students match your current section or filter criteria."
+            }
           />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Student No.</th>
-                    <th className="px-4 py-3 font-medium">Full Name</th>
-                    <th className="px-4 py-3 font-medium">Time In</th>
-                    <th className="px-4 py-3 font-medium">Time Out</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium text-right">
-                      Update Status
-                    </th>
+                    <th className="px-5 py-3.5">Student No.</th>
+                    <th className="px-5 py-3.5">Full Name</th>
+                    <th className="px-5 py-3.5">Time In</th>
+                    <th className="px-5 py-3.5">Time Out</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Update Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-100">
                   {filteredTodayRows.map((row) => {
                     const selectVal = MANUAL_STATUSES.has(row.status)
                       ? row.status
                       : "";
                     return (
-                      <tr key={row.studentId} className="hover:bg-slate-50/60">
-                        <td className="px-4 py-3 font-mono text-slate-700">
+                      <tr
+                        key={row.studentId}
+                        className="hover:bg-blue-50/30 transition-colors"
+                      >
+                        <td className="px-5 py-3.5 font-mono text-slate-700">
                           {row.studentNumber}
                         </td>
-                        <td className="px-4 py-3 font-medium text-slate-900">
+                        <td className="px-5 py-3.5 font-medium text-slate-900">
                           {row.fullName}
                         </td>
-                        <td className="px-4 py-3 text-slate-600 tabular-nums">
+                        <td className="px-5 py-3.5 text-slate-600 tabular-nums">
                           {formatTime(row.timeIn)}
                         </td>
-                        <td className="px-4 py-3 text-slate-600 tabular-nums">
+                        <td className="px-5 py-3.5 text-slate-600 tabular-nums">
                           {formatTime(row.timeOut)}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-5 py-3.5">
                           <span
-                            className={`inline-block px-2.5 py-0.5 rounded border text-xs font-medium ${statusBadgeClass(
+                            className={`inline-block px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusBadgeClass(
                               row.status
                             )}`}
                           >
                             {row.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-5 py-3.5 text-right">
                           <select
                             aria-label={`Status for ${row.fullName}`}
                             disabled={updatingId === row.studentId}

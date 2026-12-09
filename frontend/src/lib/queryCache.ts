@@ -1,3 +1,5 @@
+import { apiFetch } from "./api";
+
 const cache = new Map<string, unknown>();
 const inflight = new Map<string, Promise<void>>();
 
@@ -14,7 +16,7 @@ export function prefetchJson<T>(
   extract: (data: unknown) => T | undefined
 ): void {
   if (cache.has(url) || inflight.has(url)) return;
-  const req = fetch(url, { cache: "no-store" })
+  const req = apiFetch(url, { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : null))
     .then((data) => {
       if (!data) return;

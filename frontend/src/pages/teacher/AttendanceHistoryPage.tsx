@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, History } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  History,
+} from "lucide-react";
 import { ClassSelect } from "../../components/ClassSelect";
+import { DatePicker } from "../../components/DatePicker";
 import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
+import { apiFetch } from "../../lib/api";
 import { downloadCsv } from "../../lib/csv";
 import {
   formatTime,
@@ -75,7 +83,7 @@ export function AttendanceHistoryPage({
     }
 
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         signal: controller.signal,
         cache: "no-store",
       });
@@ -99,10 +107,28 @@ export function AttendanceHistoryPage({
     void loadHistory();
   });
 
+  const historyStats = useMemo(() => {
+    let present = 0;
+    let flagged = 0;
+    for (const r of historyRows) {
+      if (
+        r.status === "Present" ||
+        r.status === "Time-In" ||
+        r.status === "Time-Out" ||
+        r.status === "Attendance Completed"
+      ) {
+        present += 1;
+      } else {
+        flagged += 1;
+      }
+    }
+    return { total: historyRows.length, present, flagged };
+  }, [historyRows]);
+
   const handleExportHistory = () => {
-    if (!selectedClass) return;
+    const sectionLabel = selectedClass?.section || "all";
     downloadCsv(
-      `attendance-history-${selectedClass.section}-${fromDate}-to-${toDate}.csv`,
+      `attendance-history-${sectionLabel}-${fromDate}-to-${toDate}.csv`,
       [
         "Date",
         "Student Number",
@@ -119,10 +145,10 @@ export function AttendanceHistoryPage({
         r.date,
         r.studentNumber,
         r.fullName,
-        selectedClass.course,
-        selectedClass.yearLevel,
-        selectedClass.section,
-        selectedClass.subject,
+        selectedClass?.course ?? "",
+        selectedClass?.yearLevel ?? "",
+        selectedClass?.section ?? "",
+        selectedClass?.subject ?? "",
         formatTime(r.timeIn),
         formatTime(r.timeOut),
         r.status,
@@ -131,44 +157,80 @@ export function AttendanceHistoryPage({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+    <div className="space-y-5">
+      {/* Summary KPI Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-3.5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+            <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 whitespace-nowrap">
+              Total Logs
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">
+              {historyStats.total}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 whitespace-nowrap">
+              Present
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums mt-0.5">
+              {historyStats.present}
+            </p>
+          </div>
+        </div>
+
+        <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-sm flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-normal sm:tracking-wider text-slate-500 whitespace-nowrap">
+              Late / Absent
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-amber-700 tabular-nums mt-0.5">
+              {historyStats.flagged}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Main History Card */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-5 bg-slate-50/80 border-b border-slate-200/80 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 flex-1">
             <ClassSelect
               classes={classes}
               selectedClassId={selectedClassId}
               onSelectClassId={onSelectClassId}
+              className="sm:col-span-6"
             />
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">
-                To Date
-              </label>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
-              />
-            </div>
+            <DatePicker
+              label="From Date"
+              value={fromDate}
+              onChange={setFromDate}
+              className="sm:col-span-3"
+            />
+            <DatePicker
+              label="To Date"
+              value={toDate}
+              onChange={setToDate}
+              className="sm:col-span-3"
+            />
           </div>
 
           <button
             type="button"
             onClick={handleExportHistory}
-            disabled={historyRows.length === 0}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
+            className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all shrink-0"
           >
             <Download className="w-4 h-4" />
             Export CSV
@@ -176,52 +238,61 @@ export function AttendanceHistoryPage({
         </div>
 
         {!hasLoaded ? (
-          <div className="p-6 text-sm text-slate-500 text-center">
+          <div className="p-8 text-sm text-slate-500 text-center">
             Loading attendance history...
           </div>
         ) : historyRows.length === 0 ? (
           <EmptyState
             icon={History}
-            message="No attendance logs recorded for this date range."
+            title={
+              classes.length === 0
+                ? "No Assigned Sections Yet"
+                : "No Attendance Logs"
+            }
+            message={
+              classes.length === 0
+                ? "Ask the school administrator to assign your sections and subjects to view attendance history."
+                : "No attendance logs recorded for this date range."
+            }
           />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                    <th className="px-4 py-3 font-medium">Student No.</th>
-                    <th className="px-4 py-3 font-medium">Full Name</th>
-                    <th className="px-4 py-3 font-medium">Time In</th>
-                    <th className="px-4 py-3 font-medium">Time Out</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3.5">Date</th>
+                    <th className="px-5 py-3.5">Student No.</th>
+                    <th className="px-5 py-3.5">Full Name</th>
+                    <th className="px-5 py-3.5">Time In</th>
+                    <th className="px-5 py-3.5">Time Out</th>
+                    <th className="px-5 py-3.5">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-100">
                   {historyRows.map((row, idx) => (
                     <tr
                       key={`${row.date}-${row.studentId}-${idx}`}
-                      className="hover:bg-slate-50/60"
+                      className="hover:bg-blue-50/30 transition-colors"
                     >
-                      <td className="px-4 py-3 text-slate-700 tabular-nums">
+                      <td className="px-5 py-3.5 text-slate-700 tabular-nums">
                         {row.date}
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-700">
+                      <td className="px-5 py-3.5 font-mono text-slate-700">
                         {row.studentNumber}
                       </td>
-                      <td className="px-4 py-3 font-medium text-slate-900">
+                      <td className="px-5 py-3.5 font-medium text-slate-900">
                         {row.fullName}
                       </td>
-                      <td className="px-4 py-3 text-slate-600 tabular-nums">
+                      <td className="px-5 py-3.5 text-slate-600 tabular-nums">
                         {formatTime(row.timeIn)}
                       </td>
-                      <td className="px-4 py-3 text-slate-600 tabular-nums">
+                      <td className="px-5 py-3.5 text-slate-600 tabular-nums">
                         {formatTime(row.timeOut)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded border text-xs font-medium ${statusBadgeClass(
+                          className={`inline-block px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusBadgeClass(
                             row.status
                           )}`}
                         >

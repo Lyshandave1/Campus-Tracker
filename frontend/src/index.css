@@ -23,6 +23,16 @@
     touch-action: manipulation;
   }
 
+  /* Hide visible scrollbars globally while preserving smooth scroll */
+  * {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
   /* Hide duplicate native Edge/IE password reveal buttons */
   input[type="password"]::-ms-reveal,
   input[type="password"]::-ms-clear {

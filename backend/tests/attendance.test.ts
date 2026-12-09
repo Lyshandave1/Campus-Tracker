@@ -93,8 +93,25 @@ describe("CampusTrack ID & RFID Attendance API", () => {
     expect(res.body.database).toBe("connected");
   });
 
-  it("GET /api/attendance/cards returns strictly database rows without hardcoded test cards", async () => {
-    const res = await request(app).get("/api/attendance/cards");
+  it("GET /api/attendance/cards requires authentication and returns database rows when signed in", async () => {
+    const unauthRes = await request(app).get("/api/attendance/cards");
+    expect(unauthRes.status).toBe(401);
+
+    const adminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim();
+    if (!adminEmail || !adminPassword) {
+      throw new Error(
+        "INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD must be configured in .env."
+      );
+    }
+
+    const adminAgent = request.agent(app);
+    const loginRes = await adminAgent
+      .post("/api/auth/login")
+      .send({ email: adminEmail, password: adminPassword });
+    expect(loginRes.status).toBe(200);
+
+    const res = await adminAgent.get("/api/attendance/cards");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.cards)).toBe(true);
     expect(

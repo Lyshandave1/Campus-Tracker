@@ -14,6 +14,11 @@ import {
 import { PortalLayout, type SidebarNavItem } from "./components/PortalLayout";
 import { useRealtimeEvents } from "./hooks/useRealtimeEvents";
 import { useTeacherClasses } from "./hooks/useTeacherClasses";
+import {
+  apiFetch,
+  clearTabSessionToken,
+  getTabSessionToken,
+} from "./lib/api";
 import { getLocalDateString } from "./lib/formatters";
 import { clearQueryCache, prefetchJson } from "./lib/queryCache";
 import { AttendanceLogsPage } from "./pages/admin/AttendanceLogsPage";
@@ -162,8 +167,16 @@ export function App() {
   }, []);
 
   const refreshAuthUser = useCallback(() => {
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
+    if (!getTabSessionToken()) return;
+    apiFetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => {
+        if (res.status === 401 || res.status === 403) {
+          clearTabSessionToken();
+          setAuthUser(null);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { user?: AuthUser } | null) => {
         if (data?.user) {
           setAuthUser(data.user);
@@ -174,16 +187,33 @@ export function App() {
       });
   }, []);
 
-  useRealtimeEvents(["profile", "teachers"], () => {
-    if (authUser) {
-      refreshAuthUser();
-    }
-  });
+  useRealtimeEvents(
+    ["profile", "teachers"],
+    () => {
+      if (authUser) {
+        refreshAuthUser();
+      }
+    },
+    Boolean(authUser)
+  );
 
   useEffect(() => {
+    // New tabs have empty sessionStorage -> always require Sign In immediately
+    if (!getTabSessionToken()) {
+      setAuthUser(null);
+      setAuthChecked(true);
+      return;
+    }
+
     let active = true;
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
+    apiFetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) {
+          clearTabSessionToken();
+          return null;
+        }
+        return res.json();
+      })
       .then((data: { user?: AuthUser } | null) => {
         if (!active) return;
         setAuthUser(data?.user ?? null);
@@ -244,13 +274,14 @@ export function App() {
   const isTeacherPortalActive =
     authChecked && authUser?.role === "teacher" && isPortalPath(pathname);
 
-  const { classes, selectedClassId, setSelectedClassId, loadingClasses } =
+  const { classes, selectedClassId, setSelectedClassId } =
     useTeacherClasses(isTeacherPortalActive);
 
   const handleSignOut = useCallback(async () => {
     setAccountModal(null);
     clearQueryCache();
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    clearTabSessionToken();
     setAuthUser(null);
     navigate("/login");
   }, [navigate]);
@@ -355,47 +386,32 @@ export function App() {
           onOpenSettings={() => setAccountModal("settings")}
           onSignOut={handleSignOut}
         >
-          {!loadingClasses && classes.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-lg p-6 text-center">
-              <p className="text-sm font-medium text-slate-900">
-                No sections or subjects assigned yet
-              </p>
-              <p className="text-sm text-slate-500 mt-1">
-                Ask the school administrator to assign your sections and
-                subjects.
-              </p>
-            </div>
-          ) : classes.length > 0 ? (
-            <>
-              {activeSection === "today" && (
-                <TodayAttendancePage
-                  classes={classes}
-                  selectedClassId={selectedClassId}
-                  onSelectClassId={setSelectedClassId}
-                />
-              )}
-              {activeSection === "sections" && (
-                <MySectionsPage
-                  classes={classes}
-                  selectedClassId={selectedClassId}
-                  onSelectClassId={setSelectedClassId}
-                />
-              )}
-              {activeSection === "history" && (
-                <AttendanceHistoryPage
-                  classes={classes}
-                  selectedClassId={selectedClassId}
-                  onSelectClassId={setSelectedClassId}
-                />
-              )}
-            </>
-          ) : null}
+          {activeSection === "today" && (
+            <TodayAttendancePage
+              classes={classes}
+              selectedClassId={selectedClassId}
+              onSelectClassId={setSelectedClassId}
+            />
+          )}
+          {activeSection === "sections" && (
+            <MySectionsPage
+              classes={classes}
+              selectedClassId={selectedClassId}
+              onSelectClassId={setSelectedClassId}
+            />
+          )}
+          {activeSection === "history" && (
+            <AttendanceHistoryPage
+              classes={classes}
+              selectedClassId={selectedClassId}
+              onSelectClassId={setSelectedClassId}
+            />
+          )}
         </PortalLayout>
 
         {accountModal === "profile" && (
           <ProfileModal
             user={authUser}
-            assignments={classes}
             onUserUpdated={setAuthUser}
             onClose={() => setAccountModal(null)}
           />

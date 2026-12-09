@@ -1,7 +1,12 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../db/index.js";
-import { hashPassword, requireAuth } from "../lib/auth.js";
+import { logSecurityEvent } from "../lib/auditLog.js";
+import {
+  hashPassword,
+  requireAuth,
+  type AuthenticatedRequest,
+} from "../lib/auth.js";
 import { emitPortalEvent } from "../lib/events.js";
 import {
   formatAssignmentRow,
@@ -9,6 +14,12 @@ import {
   formatLocalDate,
   formatStudentRow,
 } from "../lib/mappers.js";
+import {
+  escapeLikePattern,
+  isValidPhotoUrl,
+  strongPasswordSchema,
+} from "../lib/security.js";
+import { invalidateCooldownCache } from "./attendance.js";
 
 const COURSE_ABBREVIATIONS: Record<string, string> = {
   "BACHELOR OF SCIENCE IN COMPUTER SCIENCE": "BSCS",
@@ -57,7 +68,13 @@ const studentInputSchema = z.object({
   yearLevel: z.string().trim().min(1).max(50),
   section: z.string().trim().min(1).max(50),
   rfidUid: z.string().trim().max(64).nullable().optional(),
-  photoUrl: z.string().trim().max(500).nullable().optional(),
+  photoUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => !val || isValidPhotoUrl(val), "Invalid photo URL.")
+    .nullable()
+    .optional(),
   enrollmentStatus: z.preprocess(
     (val) => (typeof val === "string" ? val.trim().toLowerCase() : val),
     z.enum(["enrolled", "inactive", "graduated"]).optional()
@@ -90,7 +107,7 @@ const createTeacherSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
   fullName: z.string().trim().min(2, "Full name is required.").max(200),
   department: z.string().trim().min(1, "Department is required.").max(120),
-  password: z.string().min(6, "Password must be at least 6 characters.").max(128),
+  password: strongPasswordSchema,
   assignments: z.array(assignmentSchema).default([]),
 });
 
@@ -109,14 +126,17 @@ adminRouter.use(requireAuth(["admin"]));
 // Students CRUD
 // ---------------------------------------------------------------------------
 adminRouter.get("/students", async (req, res: Response) => {
-  const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+  const search =
+    typeof req.query.search === "string"
+      ? req.query.search.trim().slice(0, 100)
+      : "";
 
   try {
     const params: string[] = [];
     let whereClause = "";
     if (search) {
-      params.push(`%${search}%`);
-      whereClause = `WHERE student_number ILIKE $1 OR full_name ILIKE $1 OR course ILIKE $1 OR section ILIKE $1`;
+      params.push(`%${escapeLikePattern(search)}%`);
+      whereClause = `WHERE student_number ILIKE $1 ESCAPE '\\' OR full_name ILIKE $1 ESCAPE '\\' OR course ILIKE $1 ESCAPE '\\' OR section ILIKE $1 ESCAPE '\\'`;
     }
 
     const result = await pool.query<{
@@ -155,16 +175,41 @@ adminRouter.post("/students/import", async (req, res: Response) => {
     return;
   }
 
+  // Deduplicate by studentNumber (last row wins) so batched ON CONFLICT never collides
+  const dedupedMap = new Map<string, (typeof parsed.data.students)[number]>();
+  for (const s of parsed.data.students) {
+    dedupedMap.set(s.studentNumber, s);
+  }
+  const uniqueStudents = Array.from(dedupedMap.values());
+
+  const BATCH_SIZE = 100;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    for (const s of parsed.data.students) {
+    for (let i = 0; i < uniqueStudents.length; i += BATCH_SIZE) {
+      const batch = uniqueStudents.slice(i, i + BATCH_SIZE);
+      const values: string[] = [];
+      const placeholders: string[] = [];
+      batch.forEach((s, idx) => {
+        const base = idx * 5;
+        placeholders.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, 'enrolled')`
+        );
+        values.push(
+          s.studentNumber,
+          s.fullName,
+          s.course,
+          s.yearLevel,
+          s.section
+        );
+      });
+
       await client.query(
         `
         INSERT INTO students (
           student_number, full_name, course, year_level, section, enrollment_status
         )
-        VALUES ($1, $2, $3, $4, $5, 'enrolled')
+        VALUES ${placeholders.join(", ")}
         ON CONFLICT (student_number) DO UPDATE SET
           full_name = EXCLUDED.full_name,
           course = EXCLUDED.course,
@@ -172,12 +217,12 @@ adminRouter.post("/students/import", async (req, res: Response) => {
           section = EXCLUDED.section,
           updated_at = NOW()
         `,
-        [s.studentNumber, s.fullName, s.course, s.yearLevel, s.section]
+        values
       );
     }
     await client.query("COMMIT");
     emitPortalEvent("students");
-    res.status(200).json({ importedCount: parsed.data.students.length });
+    res.status(200).json({ importedCount: uniqueStudents.length });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("[CampusTrack] Admin import students error:", error);
@@ -319,44 +364,63 @@ adminRouter.patch("/students/:id", async (req, res: Response) => {
   }
 });
 
-adminRouter.delete("/students/:id", async (req, res: Response) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    res.status(400).json({ error: "Invalid student id." });
-    return;
-  }
+adminRouter.delete(
+  "/students/:id",
+  async (req: AuthenticatedRequest, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Invalid student id." });
+      return;
+    }
 
-  try {
-    const logsCheck = await pool.query<{ id: number }>(
-      "SELECT id FROM attendance_logs WHERE student_id = $1 LIMIT 1",
-      [id]
-    );
-
-    if ((logsCheck.rowCount ?? 0) > 0) {
-      await pool.query(
-        "UPDATE students SET enrollment_status = 'inactive', updated_at = NOW() WHERE id = $1",
+    try {
+      const logsCheck = await pool.query<{ id: number }>(
+        "SELECT id FROM attendance_logs WHERE student_id = $1 LIMIT 1",
         [id]
       );
-      emitPortalEvent("students");
-      res.status(200).json({
-        archived: true,
-        message: "Student has attendance logs and was marked inactive.",
-      });
-      return;
-    }
 
-    const delRes = await pool.query("DELETE FROM students WHERE id = $1", [id]);
-    if ((delRes.rowCount ?? 0) === 0) {
-      res.status(404).json({ error: "Student not found." });
-      return;
+      if ((logsCheck.rowCount ?? 0) > 0) {
+        await pool.query(
+          "UPDATE students SET enrollment_status = 'inactive', updated_at = NOW() WHERE id = $1",
+          [id]
+        );
+        emitPortalEvent("students");
+        logSecurityEvent({
+          eventType: "ADMIN_STUDENT_DELETED",
+          req,
+          actorUserId: req.user?.id,
+          actorEmail: req.user?.email,
+          details: { studentId: id, archived: true },
+        });
+        res.status(200).json({
+          archived: true,
+          message: "Student has attendance logs and was marked inactive.",
+        });
+        return;
+      }
+
+      const delRes = await pool.query("DELETE FROM students WHERE id = $1", [
+        id,
+      ]);
+      if ((delRes.rowCount ?? 0) === 0) {
+        res.status(404).json({ error: "Student not found." });
+        return;
+      }
+      emitPortalEvent("students");
+      logSecurityEvent({
+        eventType: "ADMIN_STUDENT_DELETED",
+        req,
+        actorUserId: req.user?.id,
+        actorEmail: req.user?.email,
+        details: { studentId: id, archived: false },
+      });
+      res.status(200).json({ archived: false, message: "Student deleted." });
+    } catch (error) {
+      console.error("[CampusTrack] Admin delete student error:", error);
+      res.status(500).json({ error: "Failed to remove student." });
     }
-    emitPortalEvent("students");
-    res.status(200).json({ archived: false, message: "Student deleted." });
-  } catch (error) {
-    console.error("[CampusTrack] Admin delete student error:", error);
-    res.status(500).json({ error: "Failed to remove student." });
   }
-});
+);
 
 // ---------------------------------------------------------------------------
 // Teachers CRUD (Admin-created accounts + multi-section/subject assignments)
@@ -430,7 +494,9 @@ adminRouter.get("/teachers", async (_req, res: Response) => {
   }
 });
 
-adminRouter.post("/teachers", async (req, res: Response) => {
+adminRouter.post(
+  "/teachers",
+  async (req: AuthenticatedRequest, res: Response) => {
   const parsed = createTeacherSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0].message });
@@ -485,6 +551,13 @@ adminRouter.post("/teachers", async (req, res: Response) => {
 
     await client.query("COMMIT");
     emitPortalEvent("teachers");
+    logSecurityEvent({
+      eventType: "ADMIN_TEACHER_CREATED",
+      req,
+      actorUserId: req.user?.id,
+      actorEmail: req.user?.email,
+      details: { teacherId: teacher.id, teacherEmail: teacher.email },
+    });
     res.status(201).json({
       teacher: {
         id: teacher.id,
@@ -509,7 +582,9 @@ adminRouter.post("/teachers", async (req, res: Response) => {
   }
 });
 
-adminRouter.patch("/teachers/:id", async (req, res: Response) => {
+adminRouter.patch(
+  "/teachers/:id",
+  async (req: AuthenticatedRequest, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: "Invalid teacher id." });
@@ -529,6 +604,7 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
   try {
     await client.query("BEGIN");
 
+    const versionBump = d.accountStatus === "disabled" ? 1 : 0;
     const userRes = await client.query<{
       id: number;
       email: string;
@@ -544,11 +620,19 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
         full_name = $2,
         department = $3,
         account_status = $4,
+        token_version = token_version + $5,
         updated_at = NOW()
-      WHERE id = $5 AND role = 'teacher'
+      WHERE id = $6 AND role = 'teacher'
       RETURNING id, email, full_name, department, avatar_url, account_status
       `,
-      [normalizedEmail, d.fullName, d.department, d.accountStatus, id]
+      [
+        normalizedEmail,
+        d.fullName,
+        d.department,
+        d.accountStatus,
+        versionBump,
+        id,
+      ]
     );
 
     if ((userRes.rowCount ?? 0) === 0) {
@@ -587,6 +671,13 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
     await client.query("COMMIT");
     emitPortalEvent("teachers");
     const t = userRes.rows[0];
+    logSecurityEvent({
+      eventType: "ADMIN_TEACHER_UPDATED",
+      req,
+      actorUserId: req.user?.id,
+      actorEmail: req.user?.email,
+      details: { teacherId: t.id, accountStatus: t.account_status },
+    });
     res.status(200).json({
       teacher: {
         id: t.id,
@@ -612,29 +703,39 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
   }
 });
 
-adminRouter.delete("/teachers/:id", async (req, res: Response) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    res.status(400).json({ error: "Invalid teacher id." });
-    return;
-  }
-
-  try {
-    const result = await pool.query(
-      "DELETE FROM users WHERE id = $1 AND role = 'teacher'",
-      [id]
-    );
-    if ((result.rowCount ?? 0) === 0) {
-      res.status(404).json({ error: "Teacher account not found." });
+adminRouter.delete(
+  "/teachers/:id",
+  async (req: AuthenticatedRequest, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: "Invalid teacher id." });
       return;
     }
-    emitPortalEvent("teachers");
-    res.status(200).json({ message: "Teacher account deleted." });
-  } catch (error) {
-    console.error("[CampusTrack] Admin delete teacher error:", error);
-    res.status(500).json({ error: "Failed to delete teacher account." });
+
+    try {
+      const result = await pool.query(
+        "DELETE FROM users WHERE id = $1 AND role = 'teacher'",
+        [id]
+      );
+      if ((result.rowCount ?? 0) === 0) {
+        res.status(404).json({ error: "Teacher account not found." });
+        return;
+      }
+      emitPortalEvent("teachers");
+      logSecurityEvent({
+        eventType: "ADMIN_TEACHER_DELETED",
+        req,
+        actorUserId: req.user?.id,
+        actorEmail: req.user?.email,
+        details: { teacherId: id },
+      });
+      res.status(200).json({ message: "Teacher account deleted." });
+    } catch (error) {
+      console.error("[CampusTrack] Admin delete teacher error:", error);
+      res.status(500).json({ error: "Failed to delete teacher account." });
+    }
   }
-});
+);
 
 // ---------------------------------------------------------------------------
 // School-wide Attendance Logs & Scanner Info
@@ -648,11 +749,22 @@ adminRouter.get("/attendance", async (req, res: Response) => {
     typeof req.query.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to)
       ? req.query.to
       : from;
-  const course = typeof req.query.course === "string" ? req.query.course.trim() : "";
+  const course =
+    typeof req.query.course === "string"
+      ? req.query.course.trim().slice(0, 100)
+      : "";
   const yearLevel =
-    typeof req.query.yearLevel === "string" ? req.query.yearLevel.trim() : "";
-  const section = typeof req.query.section === "string" ? req.query.section.trim() : "";
-  const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    typeof req.query.yearLevel === "string"
+      ? req.query.yearLevel.trim().slice(0, 100)
+      : "";
+  const section =
+    typeof req.query.section === "string"
+      ? req.query.section.trim().slice(0, 100)
+      : "";
+  const search =
+    typeof req.query.search === "string"
+      ? req.query.search.trim().slice(0, 100)
+      : "";
 
   try {
     const params: unknown[] = [from, to];
@@ -664,29 +776,29 @@ adminRouter.get("/attendance", async (req, res: Response) => {
         .filter(([fullName]) => fullName.includes(upperCourse))
         .map(([, shortCode]) => shortCode);
 
-      params.push(`%${course}%`);
+      params.push(`%${escapeLikePattern(course)}%`);
       const ilikeIdx = params.length;
       if (matchedShortCodes.length > 0) {
         params.push(matchedShortCodes);
         conditions.push(
-          `(s.course ILIKE $${ilikeIdx} OR UPPER(s.course) = ANY($${params.length}::text[]))`
+          `(s.course ILIKE $${ilikeIdx} ESCAPE '\\' OR UPPER(s.course) = ANY($${params.length}::text[]))`
         );
       } else {
-        conditions.push(`s.course ILIKE $${ilikeIdx}`);
+        conditions.push(`s.course ILIKE $${ilikeIdx} ESCAPE '\\'`);
       }
     }
     if (yearLevel) {
-      params.push(`%${yearLevel}%`);
-      conditions.push(`s.year_level ILIKE $${params.length}`);
+      params.push(`%${escapeLikePattern(yearLevel)}%`);
+      conditions.push(`s.year_level ILIKE $${params.length} ESCAPE '\\'`);
     }
     if (section) {
-      params.push(`%${section}%`);
-      conditions.push(`s.section ILIKE $${params.length}`);
+      params.push(`%${escapeLikePattern(section)}%`);
+      conditions.push(`s.section ILIKE $${params.length} ESCAPE '\\'`);
     }
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLikePattern(search)}%`);
       conditions.push(
-        `(s.student_number ILIKE $${params.length} OR s.full_name ILIKE $${params.length})`
+        `(s.student_number ILIKE $${params.length} ESCAPE '\\' OR s.full_name ILIKE $${params.length} ESCAPE '\\')`
       );
     }
 
@@ -761,26 +873,37 @@ const updateSettingsSchema = z.object({
   cooldownSeconds: z.number().int().min(0).max(3600),
 });
 
-adminRouter.patch("/settings", async (req, res: Response) => {
-  const parsed = updateSettingsSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0].message });
-    return;
-  }
+adminRouter.patch(
+  "/settings",
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = updateSettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0].message });
+      return;
+    }
 
-  try {
-    await pool.query(
-      `
-      INSERT INTO system_settings (key, value, updated_at)
-      VALUES ('cooldown_seconds', $1, NOW())
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
-      `,
-      [String(parsed.data.cooldownSeconds)]
-    );
-    emitPortalEvent("settings");
-    res.status(200).json({ cooldownSeconds: parsed.data.cooldownSeconds });
-  } catch (error) {
-    console.error("[CampusTrack] Update admin settings error:", error);
-    res.status(500).json({ error: "Failed to update settings." });
+    try {
+      await pool.query(
+        `
+        INSERT INTO system_settings (key, value, updated_at)
+        VALUES ('cooldown_seconds', $1, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+        `,
+        [String(parsed.data.cooldownSeconds)]
+      );
+      invalidateCooldownCache();
+      emitPortalEvent("settings");
+      logSecurityEvent({
+        eventType: "ADMIN_SETTINGS_UPDATED",
+        req,
+        actorUserId: req.user?.id,
+        actorEmail: req.user?.email,
+        details: { cooldownSeconds: parsed.data.cooldownSeconds },
+      });
+      res.status(200).json({ cooldownSeconds: parsed.data.cooldownSeconds });
+    } catch (error) {
+      console.error("[CampusTrack] Update admin settings error:", error);
+      res.status(500).json({ error: "Failed to update settings." });
+    }
   }
-});
+);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRealtimeEvents } from "./useRealtimeEvents";
+import { apiFetch } from "../lib/api";
 import { getLocalDateString } from "../lib/formatters";
 import { getCached, prefetchJson, setCached } from "../lib/queryCache";
 import type { StudentProfile } from "../types/attendance";
@@ -31,7 +32,7 @@ export function useTeacherClasses(enabled: boolean) {
     }
 
     try {
-      const res = await fetch(CLASSES_CACHE_KEY, { cache: "no-store" });
+      const res = await apiFetch(CLASSES_CACHE_KEY, { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as { classes?: TeacherAssignment[] };
       const list = data.classes ?? [];
