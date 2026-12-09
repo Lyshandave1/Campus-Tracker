@@ -27,14 +27,13 @@ const LiveClock = memo(function LiveClock() {
   });
 
   const formattedDate = now.toLocaleDateString("en-US", {
-    weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
   });
 
   return (
-    <div className="text-right leading-tight shrink-0">
+    <div className="text-right leading-tight shrink-0 whitespace-nowrap">
       <div className="text-xs sm:text-sm font-mono font-semibold text-slate-900 tabular-nums">
         {formattedTime}
       </div>
@@ -56,16 +55,13 @@ export function ReadyToScanScreen({
       aria-label="Student ID Auto-Scanner Terminal"
       className="w-full bg-white border border-slate-200 rounded-lg overflow-hidden"
     >
-      <div className="p-4 sm:p-6">
-        <div className="mb-4 flex items-start justify-between gap-3">
+      <div className="p-3 sm:p-6">
+        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-              {isProcessing ? "Verifying Student ID" : "Ready to Scan"}
-            </p>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+            <h2 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight leading-snug truncate">
               {isProcessing
-                ? `Looking Up Student (${lastScannedUid ?? ""})...`
-                : "Hold Your Student ID in Front of Camera"}
+                ? `Verifying ${lastScannedUid ?? "ID"}...`
+                : "Scan Your ID"}
             </h2>
           </div>
 

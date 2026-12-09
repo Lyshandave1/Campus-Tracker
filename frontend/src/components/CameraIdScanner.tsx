@@ -886,7 +886,7 @@ export function CameraIdScanner({
   };
 
   return (
-    <div className="relative w-full h-[54dvh] min-h-[340px] sm:h-[62dvh] sm:min-h-[460px] max-h-[640px] rounded-md border border-slate-300 bg-slate-900 overflow-hidden flex items-center justify-center">
+    <div className="relative w-full h-[68dvh] min-h-[380px] sm:h-[62dvh] sm:min-h-[460px] max-h-[640px] rounded-md border border-slate-300 bg-slate-900 overflow-hidden flex items-center justify-center">
       <input
         ref={fileInputRef}
         type="file"
@@ -909,18 +909,19 @@ export function CameraIdScanner({
       {cameraState !== "unavailable" && (
         <>
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="w-[72%] sm:w-[65%] h-[75%] rounded-lg border border-dashed border-white/50 flex items-end justify-center pb-2.5 px-2 text-center">
-              <span className="px-2 py-0.5 rounded bg-slate-900/65 text-[11px] font-medium text-white/95">
-                Hold ID close so Student Number fills frame
-              </span>
-            </div>
+            <div className="w-[84%] h-[72%] sm:w-[65%] sm:h-[75%] rounded-lg border border-dashed border-white/60" />
           </div>
-          <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded bg-slate-900/75 text-[11px] font-medium text-white">
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
+            <span className="px-2.5 py-1 rounded bg-slate-900/70 text-[11px] sm:text-xs font-medium text-white/95 whitespace-nowrap">
+              Center ID in frame
+            </span>
+          </div>
+          <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-6.25rem)] truncate px-2.5 py-1.5 rounded bg-slate-900/75 text-[11px] font-medium text-white">
             {cameraState === "starting"
-              ? "Opening Camera..."
+              ? "Starting..."
               : ocrReady
-                ? (scanHint ?? "Auto-Scanning Student ID...")
-                : "Loading ID Reader Engine..."}
+                ? (scanHint ?? "Scanning ID...")
+                : "Loading OCR..."}
           </div>
           <button
             type="button"
@@ -934,7 +935,7 @@ export function CameraIdScanner({
                 ? "Switch to front camera"
                 : "Switch to rear camera"
             }
-            className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-slate-900/75 hover:bg-slate-900 text-[11px] font-medium text-white transition-colors min-h-[36px]"
+            className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded bg-slate-900/75 hover:bg-slate-900 text-[11px] font-medium text-white transition-colors min-h-[44px] sm:min-h-[36px]"
           >
             <SwitchCamera className="w-3.5 h-3.5" />
             <span>{facingMode === "environment" ? "Rear" : "Front"}</span>

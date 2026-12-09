@@ -123,7 +123,7 @@ export function ScannerPage() {
       <main
         className={`flex-1 w-full ${
           viewState.status === "SUCCESS" ? "max-w-6xl" : "max-w-5xl"
-        } mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex items-center justify-center`}
+        } mx-auto px-3 sm:px-6 lg:px-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-6 flex items-start sm:items-center justify-center`}
       >
         <div className="w-full">
           <div
