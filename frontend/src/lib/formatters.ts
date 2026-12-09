@@ -1,4 +1,47 @@
+import type { AttendanceRecord } from "../types/attendance";
 import type { TeacherAssignment } from "../types/portal";
+
+export type ScanResultTone = "success" | "timeout" | "duplicate" | "completed";
+
+export interface ScanResultStatus {
+  label: string;
+  tone: ScanResultTone;
+  headline: string;
+  detail: string;
+}
+
+export function getScanResultStatus(a: AttendanceRecord): ScanResultStatus {
+  if (a.alreadyCompleted) {
+    return {
+      label: "Attendance Completed",
+      tone: "completed",
+      headline: "Tapos na ang Time-In at Time-Out ngayong araw",
+      detail: a.message,
+    };
+  }
+  if (a.isCooldownDuplicate) {
+    return {
+      label: "Already Scanned",
+      tone: "duplicate",
+      headline: "Na-scan na ang ID na ito",
+      detail: a.message,
+    };
+  }
+  if (a.scanType === "TIME_OUT") {
+    return {
+      label: "Time-Out Recorded",
+      tone: "timeout",
+      headline: "Time-Out naitala",
+      detail: a.message,
+    };
+  }
+  return {
+    label: "Present",
+    tone: "success",
+    headline: "Time-In naitala — Present",
+    detail: a.message,
+  };
+}
 
 export function getLocalDateString(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -44,6 +87,7 @@ export function statusBadgeClass(status: string): string {
       return "bg-indigo-50 text-indigo-700 border-indigo-200";
     case "Late":
     case "Duplicate Scan":
+    case "Already Scanned":
       return "bg-amber-50 text-amber-700 border-amber-200";
     case "Excused":
       return "bg-blue-50 text-blue-700 border-blue-200";

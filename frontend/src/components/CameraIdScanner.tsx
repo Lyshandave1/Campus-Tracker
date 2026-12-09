@@ -447,6 +447,10 @@ function matchStudentByNameAndCourse(
 
 type CameraFacingMode = "user" | "environment";
 
+// Sliding window: the same ID is ignored while it keeps being seen, and only
+// re-submitted after it has been out of view for this long.
+const SAME_ID_SUPPRESS_MS = 8000;
+
 let sharedStream: MediaStream | null = null;
 let sharedFacingMode: CameraFacingMode | null = null;
 let sharedStreamPromise: Promise<MediaStream> | null = null;
@@ -677,9 +681,9 @@ export function CameraIdScanner({
   const studentIndexRef = useRef<StudentMatchEntry[]>(studentIndex);
   studentIndexRef.current = studentIndex;
 
-  const lastTriggeredRef = useRef<{ code: string; at: number }>({
+  const lastTriggeredRef = useRef<{ code: string; lastSeenAt: number }>({
     code: "",
-    at: 0,
+    lastSeenAt: 0,
   });
   const consecutiveCandidateRef = useRef<{ code: string; count: number; at: number }>({
     code: "",
@@ -825,13 +829,16 @@ export function CameraIdScanner({
 
     const triggerIfNotRecent = (code: string) => {
       const now = Date.now();
+      const normalized = code.trim().toUpperCase().replace(/[\s-]/g, "");
       if (
-        lastTriggeredRef.current.code === code &&
-        now - lastTriggeredRef.current.at < 8000
+        lastTriggeredRef.current.code === normalized &&
+        now - lastTriggeredRef.current.lastSeenAt < SAME_ID_SUPPRESS_MS
       ) {
+        // Same card still in view: extend the window instead of re-submitting
+        lastTriggeredRef.current.lastSeenAt = now;
         return;
       }
-      lastTriggeredRef.current = { code, at: now };
+      lastTriggeredRef.current = { code: normalized, lastSeenAt: now };
       onScanRef.current(code, captureCardSnapshot());
     };
 
