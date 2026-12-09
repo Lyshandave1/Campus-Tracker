@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
+import { formatCourseShort } from "../../lib/formatters";
 import { getCached, setCached } from "../../lib/queryCache";
 import type { StudentProfile } from "../../types/attendance";
 import type { TeacherAssignment } from "../../types/portal";
@@ -99,8 +100,11 @@ export function MySectionsPage({
               <p className="text-xs font-medium text-slate-500">
                 {c.yearLevel} • Section {c.section}
               </p>
-              <p className="text-sm font-semibold text-slate-900 mt-0.5">
-                {c.course}
+              <p
+                className="text-sm font-semibold text-slate-900 mt-0.5"
+                title={c.course}
+              >
+                {formatCourseShort(c.course)}
               </p>
               <p className="text-xs font-medium text-blue-700 mt-2">
                 {c.subject || "Advisory / General Section"}
@@ -153,8 +157,11 @@ export function MySectionsPage({
                       <td className="px-4 py-3 font-medium text-slate-900">
                         {student.fullName}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {student.course}
+                      <td
+                        className="px-4 py-3 text-slate-600 whitespace-nowrap"
+                        title={student.course}
+                      >
+                        {formatCourseShort(student.course)}
                       </td>
                       <td className="px-4 py-3 capitalize text-slate-700">
                         {student.enrollmentStatus}
@@ -182,7 +189,9 @@ export function MySectionsPage({
                       {student.enrollmentStatus}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">{student.course}</p>
+                  <p className="text-xs text-slate-600" title={student.course}>
+                    {formatCourseShort(student.course)}
+                  </p>
                 </div>
               ))}
             </div>

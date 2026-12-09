@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name VARCHAR(200) NOT NULL,
   role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'teacher')),
   department VARCHAR(120),
+  avatar_url TEXT,
   account_status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'disabled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -77,4 +78,10 @@ CREATE TABLE IF NOT EXISTS system_settings (
   key VARCHAR(80) PRIMARY KEY,
   value TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sections (
+  id SERIAL PRIMARY KEY,
+  code VARCHAR(50) NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

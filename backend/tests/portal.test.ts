@@ -8,6 +8,17 @@ const app = createApp();
 const TEST_TEACHER_EMAIL = "portal.test.teacher@campustrack.local";
 const TEST_IMPORT_STUDENT_NO = "IMP-2026-991";
 
+function getAdminCredentials() {
+  const email = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.INITIAL_ADMIN_PASSWORD?.trim();
+  if (!email || !password) {
+    throw new Error(
+      "INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD must be set in .env to run portal tests."
+    );
+  }
+  return { email, password };
+}
+
 describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
   let createdTeacherId: number | null = null;
 
@@ -45,13 +56,9 @@ describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
   it("allows Admin to sign in, create a multi-section Teacher, and enforce role guards", async () => {
     const adminAgent = request.agent(app);
 
-    const loginRes = await adminAgent.post("/api/auth/login").send({
-      email:
-        process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
-        "lyshandavet@gmail.com",
-      password:
-        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T",
-    });
+    const loginRes = await adminAgent
+      .post("/api/auth/login")
+      .send(getAdminCredentials());
     expect(loginRes.status).toBe(200);
 
     const importRes = await adminAgent
@@ -200,30 +207,10 @@ describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
 
   it("reads and updates system_settings cooldownSeconds in PostgreSQL", async () => {
     const adminAgent = request.agent(app);
-    const loginRes = await adminAgent.post("/api/auth/login").send({
-      email:
-        process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
-        "lyshandavet@gmail.com",
-      password:
-        process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T",
-    });
+    const loginRes = await adminAgent
+      .post("/api/auth/login")
+      .send(getAdminCredentials());
     expect(loginRes.status).toBe(200);
-
-    const importRes = await adminAgent
-      .post("/api/admin/students/import")
-      .send({
-        students: [
-          {
-            studentNumber: TEST_IMPORT_STUDENT_NO,
-            fullName: "IMPORTED, TEST STUDENT",
-            course: "BSCS",
-            yearLevel: "3rd Year",
-            section: "A",
-          },
-        ],
-      });
-    expect(importRes.status).toBe(200);
-    expect(importRes.body.importedCount).toBe(1);
 
     const initialRes = await adminAgent.get("/api/admin/settings");
     expect(initialRes.status).toBe(200);
@@ -243,5 +230,43 @@ describe("CampusTrack Auth, Admin & Teacher Portal API", () => {
     await adminAgent
       .patch("/api/admin/settings")
       .send({ cooldownSeconds: originalCooldown });
+  });
+
+  it("updates and persists current user profile and avatar via PATCH /api/auth/profile", async () => {
+    const adminAgent = request.agent(app);
+    const loginRes = await adminAgent
+      .post("/api/auth/login")
+      .send(getAdminCredentials());
+    expect(loginRes.status).toBe(200);
+    const originalUser = loginRes.body.user as {
+      fullName: string;
+      email: string;
+      avatarUrl: string | null;
+    };
+
+    const sampleAvatar =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    const patchRes = await adminAgent.patch("/api/auth/profile").send({
+      fullName: "Updated Admin Name",
+      email: originalUser.email,
+      avatarUrl: sampleAvatar,
+    });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.user.fullName).toBe("Updated Admin Name");
+    expect(patchRes.body.user.avatarUrl).toBe(sampleAvatar);
+
+    const meRes = await adminAgent.get("/api/auth/me");
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.user.fullName).toBe("Updated Admin Name");
+    expect(meRes.body.user.avatarUrl).toBe(sampleAvatar);
+
+    // Restore original profile
+    const restoreRes = await adminAgent.patch("/api/auth/profile").send({
+      fullName: originalUser.fullName,
+      email: originalUser.email,
+      avatarUrl: originalUser.avatarUrl,
+    });
+    expect(restoreRes.status).toBe(200);
   });
 });

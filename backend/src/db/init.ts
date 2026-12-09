@@ -11,59 +11,46 @@ export async function initializeSchema(): Promise<void> {
   const schemaSql = await fs.readFile(schemaPath, "utf8");
 
   await pool.query(schemaSql);
-
-  const adminEmail =
-    process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase() ||
-    "lyshandavet@gmail.com";
-  const adminPassword =
-    process.env.INITIAL_ADMIN_PASSWORD?.trim() || "BAYOCBOC06212005T";
-
-  const legacyAdmin = await pool.query<{ id: number }>(
-    "SELECT id FROM users WHERE role = 'admin' AND LOWER(email) = 'admin@campustrack.local' LIMIT 1"
-  );
-  if ((legacyAdmin.rowCount ?? 0) > 0) {
-    await pool.query(
-      `
-      UPDATE users
-      SET email = $1, password_hash = $2, updated_at = NOW()
-      WHERE id = $3
-      `,
-      [adminEmail, hashPassword(adminPassword), legacyAdmin.rows[0].id]
-    );
-  }
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT");
 
   const existingAdmin = await pool.query<{ id: number }>(
     "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
   );
   if ((existingAdmin.rowCount ?? 0) === 0) {
-    await pool.query(
-      `
-      INSERT INTO users (email, password_hash, full_name, role, department, account_status)
-      VALUES ($1, $2, $3, 'admin', $4, 'active')
-      ON CONFLICT (email) DO NOTHING
-      `,
-      [adminEmail, hashPassword(adminPassword), "System Administrator", "Administration"]
-    );
-    console.log(
-      `[CampusTrack] Seeded initial Admin account (${adminEmail}).`
-    );
+    const adminEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim();
+    if (adminEmail && adminPassword) {
+      await pool.query(
+        `
+        INSERT INTO users (email, password_hash, full_name, role, department, account_status)
+        VALUES ($1, $2, $3, 'admin', $4, 'active')
+        ON CONFLICT (email) DO NOTHING
+        `,
+        [
+          adminEmail,
+          hashPassword(adminPassword),
+          "System Administrator",
+          "Administration",
+        ]
+      );
+      console.log(
+        `[CampusTrack] Seeded initial Admin account (${adminEmail}).`
+      );
+    }
   }
 
   const rawCooldown = process.env.COOLDOWN_SECONDS?.trim();
-  const parsedCooldown = rawCooldown ? Number(rawCooldown) : 60;
-  const initialCooldown =
-    Number.isFinite(parsedCooldown) && parsedCooldown >= 0
-      ? String(parsedCooldown)
-      : "60";
-
-  await pool.query(
-    `
-    INSERT INTO system_settings (key, value)
-    VALUES ('cooldown_seconds', $1)
-    ON CONFLICT (key) DO NOTHING
-    `,
-    [initialCooldown]
-  );
+  const parsedCooldown = rawCooldown ? Number(rawCooldown) : NaN;
+  if (Number.isFinite(parsedCooldown) && parsedCooldown >= 0) {
+    await pool.query(
+      `
+      INSERT INTO system_settings (key, value)
+      VALUES ('cooldown_seconds', $1)
+      ON CONFLICT (key) DO NOTHING
+      `,
+      [String(parsedCooldown)]
+    );
+  }
 }
 
 const isDirectExecution =

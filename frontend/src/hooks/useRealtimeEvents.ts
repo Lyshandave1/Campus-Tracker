@@ -4,7 +4,8 @@ export type PortalEventTopic =
   | "attendance"
   | "students"
   | "teachers"
-  | "settings";
+  | "settings"
+  | "profile";
 
 interface TopicSubscriber {
   topics: Set<PortalEventTopic>;

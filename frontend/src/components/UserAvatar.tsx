@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
+
 interface UserAvatarProps {
   name: string;
   email?: string;
+  avatarUrl?: string | null;
   size?: "sm" | "md" | "lg";
 }
 
@@ -33,7 +36,18 @@ function getColorClass(seed: string): string {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-export function UserAvatar({ name, email, size = "sm" }: UserAvatarProps) {
+export function UserAvatar({
+  name,
+  email,
+  avatarUrl,
+  size = "sm",
+}: UserAvatarProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
   const initial = getInitial(name, email);
   const colorClass = getColorClass(email || name || "user");
   const sizeClass =
@@ -42,6 +56,17 @@ export function UserAvatar({ name, email, size = "sm" }: UserAvatarProps) {
       : size === "md"
         ? "w-9 h-9 text-sm"
         : "w-7 h-7 text-xs";
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name || "User avatar"}
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} rounded-full object-cover shrink-0 select-none border border-slate-200 bg-slate-100`}
+      />
+    );
+  }
 
   return (
     <div

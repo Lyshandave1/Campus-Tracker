@@ -10,6 +10,7 @@ import { GraduationCap, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../../components/EmptyState";
 import { ConfirmModal, Modal } from "../../components/Modal";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
+import { formatCourseShort } from "../../lib/formatters";
 import { getCached, setCached } from "../../lib/queryCache";
 import type { StudentProfile } from "../../types/attendance";
 
@@ -227,7 +228,7 @@ export function StudentsPage() {
     setStudentForm({
       studentNumber: s.studentNumber,
       fullName: s.fullName,
-      course: s.course,
+      course: formatCourseShort(s.course),
       yearLevel: s.yearLevel,
       section: s.section,
       rfidUid: s.rfidUid ?? "",
@@ -252,7 +253,7 @@ export function StudentsPage() {
         body: JSON.stringify({
           studentNumber: studentForm.studentNumber,
           fullName: studentForm.fullName,
-          course: studentForm.course,
+          course: formatCourseShort(studentForm.course),
           yearLevel: studentForm.yearLevel,
           section: studentForm.section,
           rfidUid: studentForm.rfidUid || null,
@@ -328,43 +329,43 @@ export function StudentsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <input
-          type="text"
-          value={studentSearch}
-          onChange={(e) => setStudentSearch(e.target.value)}
-          placeholder="Search student number, name, course, or section..."
-          className="w-full sm:max-w-sm px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,text/csv"
-          onChange={handleImportCsv}
-          className="hidden"
-        />
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium min-h-[42px] disabled:opacity-60"
-          >
-            <Upload className="w-4 h-4" />
-            {importing ? "Importing..." : "Import CSV"}
-          </button>
-          <button
-            type="button"
-            onClick={openCreateStudent}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium min-h-[42px]"
-          >
-            <Plus className="w-4 h-4" />
-            Add Student
-          </button>
-        </div>
-      </div>
-
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <input
+            type="text"
+            value={studentSearch}
+            onChange={(e) => setStudentSearch(e.target.value)}
+            placeholder="Search student number, name, course, or section..."
+            className="w-full sm:max-w-sm px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleImportCsv}
+            className="hidden"
+          />
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium min-h-[42px] disabled:opacity-60"
+            >
+              <Upload className="w-4 h-4" />
+              {importing ? "Importing..." : "Import CSV"}
+            </button>
+            <button
+              type="button"
+              onClick={openCreateStudent}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium min-h-[42px]"
+            >
+              <Plus className="w-4 h-4" />
+              Add Student
+            </button>
+          </div>
+        </div>
+
         {!hasLoaded ? (
           <div className="p-6 text-sm text-slate-500 text-center">
             Loading students...
@@ -380,7 +381,8 @@ export function StudentsPage() {
                     <th className="px-4 py-3 font-medium">Student No.</th>
                     <th className="px-4 py-3 font-medium">Full Name</th>
                     <th className="px-4 py-3 font-medium">Course</th>
-                    <th className="px-4 py-3 font-medium">Year &amp; Sec</th>
+                    <th className="px-4 py-3 font-medium">Year Level</th>
+                    <th className="px-4 py-3 font-medium">Section</th>
                     <th className="px-4 py-3 font-medium">Status</th>
                     <th className="px-4 py-3 font-medium text-right">
                       Actions
@@ -390,20 +392,28 @@ export function StudentsPage() {
                 <tbody className="divide-y divide-slate-200">
                   {students.map((s) => (
                     <tr key={s.id} className="hover:bg-slate-50/60">
-                      <td className="px-4 py-3 font-mono text-slate-700">
+                      <td className="px-4 py-3 font-mono text-slate-700 whitespace-nowrap">
                         {s.studentNumber}
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-900">
                         {s.fullName}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{s.course}</td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {s.yearLevel} — {s.section}
+                      <td
+                        className="px-4 py-3 text-slate-600 whitespace-nowrap"
+                        title={s.course}
+                      >
+                        {formatCourseShort(s.course)}
                       </td>
-                      <td className="px-4 py-3 capitalize text-slate-700">
+                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                        {s.yearLevel}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                        {s.section}
+                      </td>
+                      <td className="px-4 py-3 capitalize text-slate-700 whitespace-nowrap">
                         {s.enrollmentStatus}
                       </td>
-                      <td className="px-4 py-3 text-right space-x-2">
+                      <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openEditStudent(s)}
@@ -444,8 +454,8 @@ export function StudentsPage() {
                       {s.enrollmentStatus}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    {s.course} • {s.yearLevel} Sec {s.section}
+                  <p className="text-xs text-slate-600" title={s.course}>
+                    {formatCourseShort(s.course)} • {s.yearLevel} • {s.section}
                   </p>
                   <div className="flex items-center gap-2 pt-1">
                     <button
@@ -492,7 +502,7 @@ export function StudentsPage() {
                         studentNumber: e.target.value,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   />
                 </div>
                 <div>
@@ -507,7 +517,7 @@ export function StudentsPage() {
                         enrollmentStatus: e.target.value,
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm bg-white min-h-[42px]"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   >
                     <option value="enrolled">Enrolled</option>
                     <option value="inactive">Inactive</option>
@@ -526,13 +536,13 @@ export function StudentsPage() {
                   onChange={(e) =>
                     setStudentForm((p) => ({ ...p, fullName: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Course / Program
+                  Course
                 </label>
                 <input
                   required
@@ -540,7 +550,8 @@ export function StudentsPage() {
                   onChange={(e) =>
                     setStudentForm((p) => ({ ...p, course: e.target.value }))
                   }
-                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                  placeholder="e.g. BSCS"
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                 />
               </div>
 
@@ -559,7 +570,7 @@ export function StudentsPage() {
                       }))
                     }
                     placeholder="e.g. 3rd Year"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   />
                 </div>
                 <div>
@@ -572,8 +583,8 @@ export function StudentsPage() {
                     onChange={(e) =>
                       setStudentForm((p) => ({ ...p, section: e.target.value }))
                     }
-                    placeholder="e.g. A"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                    placeholder="e.g. BS6MA"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   />
                 </div>
               </div>
@@ -592,7 +603,7 @@ export function StudentsPage() {
                       }))
                     }
                     placeholder="/students/241023.jpg"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   />
                 </div>
                 <div>
@@ -604,13 +615,13 @@ export function StudentsPage() {
                     onChange={(e) =>
                       setStudentForm((p) => ({ ...p, rfidUid: e.target.value }))
                     }
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
                   />
                 </div>
               </div>
 
               {studentError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                <p className="text-xs text-red-600" role="alert">
                   {studentError}
                 </p>
               )}

@@ -4,6 +4,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { useRealtimeEvents } from "../../hooks/useRealtimeEvents";
 import { downloadCsv } from "../../lib/csv";
 import {
+  formatCourseShort,
   formatTime,
   getLocalDateString,
   statusBadgeClass,
@@ -117,80 +118,80 @@ export function AttendanceLogsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              From
-            </label>
-            <input
-              type="date"
-              value={logFrom}
-              onChange={(e) => setLogFrom(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
-            />
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                From
+              </label>
+              <input
+                type="date"
+                value={logFrom}
+                onChange={(e) => setLogFrom(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                To
+              </label>
+              <input
+                type="date"
+                value={logTo}
+                onChange={(e) => setLogTo(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Course
+              </label>
+              <input
+                type="text"
+                value={logCourse}
+                onChange={(e) => setLogCourse(e.target.value)}
+                placeholder="All courses"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Section
+              </label>
+              <input
+                type="text"
+                value={logSection}
+                onChange={(e) => setLogSection(e.target.value)}
+                placeholder="All sections"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Search
+              </label>
+              <input
+                type="text"
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                placeholder="Name or Student No."
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              To
-            </label>
-            <input
-              type="date"
-              value={logTo}
-              onChange={(e) => setLogTo(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Course
-            </label>
-            <input
-              type="text"
-              value={logCourse}
-              onChange={(e) => setLogCourse(e.target.value)}
-              placeholder="All courses"
-              className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Section
-            </label>
-            <input
-              type="text"
-              value={logSection}
-              onChange={(e) => setLogSection(e.target.value)}
-              placeholder="All sections"
-              className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Search
-            </label>
-            <input
-              type="text"
-              value={logSearch}
-              onChange={(e) => setLogSearch(e.target.value)}
-              placeholder="Name or Student No."
-              className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm min-h-[42px]"
-            />
-          </div>
+
+          <button
+            type="button"
+            onClick={handleExportLogs}
+            disabled={logs.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportLogs}
-          disabled={logs.length === 0}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV
-        </button>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {!hasLoaded ? (
           <div className="p-6 text-sm text-slate-500 text-center">
             Loading logs...
@@ -209,7 +210,9 @@ export function AttendanceLogsPage() {
                     <th className="px-4 py-3 font-medium">Date</th>
                     <th className="px-4 py-3 font-medium">Student No.</th>
                     <th className="px-4 py-3 font-medium">Full Name</th>
-                    <th className="px-4 py-3 font-medium">Course / Sec</th>
+                    <th className="px-4 py-3 font-medium">Course</th>
+                    <th className="px-4 py-3 font-medium">Year Level</th>
+                    <th className="px-4 py-3 font-medium">Section</th>
                     <th className="px-4 py-3 font-medium">Time In</th>
                     <th className="px-4 py-3 font-medium">Time Out</th>
                     <th className="px-4 py-3 font-medium">Status</th>
@@ -221,25 +224,34 @@ export function AttendanceLogsPage() {
                       key={`${row.date}-${row.studentId}-${idx}`}
                       className="hover:bg-slate-50/60"
                     >
-                      <td className="px-4 py-3 tabular-nums text-slate-700">
+                      <td className="px-4 py-3 tabular-nums text-slate-700 whitespace-nowrap">
                         {row.date}
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-700">
+                      <td className="px-4 py-3 font-mono text-slate-700 whitespace-nowrap">
                         {row.studentNumber}
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-900">
                         {row.fullName}
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {row.course} ({row.yearLevel} - {row.section})
+                      <td
+                        className="px-4 py-3 text-slate-600 whitespace-nowrap"
+                        title={row.course}
+                      >
+                        {formatCourseShort(row.course)}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-slate-600">
+                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                        {row.yearLevel}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                        {row.section}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-slate-600 whitespace-nowrap">
                         {formatTime(row.timeIn)}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-slate-600">
+                      <td className="px-4 py-3 tabular-nums text-slate-600 whitespace-nowrap">
                         {formatTime(row.timeOut)}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded border text-xs font-medium ${statusBadgeClass(
                             row.status
@@ -278,8 +290,9 @@ export function AttendanceLogsPage() {
                       {row.status}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    {row.course} • {row.yearLevel} Sec {row.section}
+                  <p className="text-xs text-slate-600" title={row.course}>
+                    {formatCourseShort(row.course)} • {row.yearLevel} •{" "}
+                    {row.section}
                   </p>
                   <div className="flex items-center justify-between text-xs text-slate-600 tabular-nums pt-0.5">
                     <span>In: {formatTime(row.timeIn)}</span>

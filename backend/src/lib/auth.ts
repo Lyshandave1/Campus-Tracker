@@ -4,12 +4,13 @@ import { pool } from "../db/index.js";
 
 export type UserRole = "admin" | "teacher";
 
-export interface AuthenticatedUser {
+interface AuthenticatedUser {
   id: number;
   email: string;
   fullName: string;
   role: UserRole;
   department: string | null;
+  avatarUrl: string | null;
   accountStatus: "active" | "disabled";
 }
 
@@ -23,7 +24,10 @@ const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 function getSessionSecret(): string {
   const explicit = process.env.SESSION_SECRET?.trim();
   if (explicit) return explicit;
-  const dbUrl = process.env.DATABASE_URL ?? "campustrack-dev-secret";
+  const dbUrl = process.env.DATABASE_URL?.trim();
+  if (!dbUrl) {
+    throw new Error("SESSION_SECRET or DATABASE_URL must be configured.");
+  }
   return createHash("sha256").update(`ct-session:${dbUrl}`).digest("hex");
 }
 
@@ -68,7 +72,7 @@ export function createSessionToken(userId: number, role: UserRole): string {
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token: string): SessionPayload | null {
+function verifySessionToken(token: string): SessionPayload | null {
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0) return null;
   const encoded = token.slice(0, dotIdx);
@@ -106,7 +110,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
-export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   if (!cookieHeader) return {};
   const result: Record<string, string> = {};
   for (const part of cookieHeader.split(";")) {
@@ -167,10 +171,11 @@ export function requireAuth(allowedRoles?: UserRole[]) {
         full_name: string;
         role: UserRole;
         department: string | null;
+        avatar_url: string | null;
         account_status: "active" | "disabled";
       }>(
         `
-        SELECT id, email, full_name, role, department, account_status
+        SELECT id, email, full_name, role, department, avatar_url, account_status
         FROM users
         WHERE id = $1
         LIMIT 1
@@ -202,6 +207,7 @@ export function requireAuth(allowedRoles?: UserRole[]) {
         fullName: row.full_name,
         role: row.role,
         department: row.department,
+        avatarUrl: row.avatar_url ?? null,
         accountStatus: row.account_status,
       };
       next();

@@ -13,7 +13,29 @@ import {
   type AuthenticatedRequest,
   type UserRole,
 } from "../lib/auth.js";
-import { formatAssignmentRow } from "../lib/mappers.js";
+import { emitPortalEvent } from "../lib/events.js";
+
+const AVATAR_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+const updateProfileSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Full name must be at least 2 characters.")
+    .max(200, "Full name is too long."),
+  email: z.string().trim().email("Enter a valid email address.").max(160),
+  department: z.string().trim().max(120, "Department is too long.").optional().nullable(),
+  avatarUrl: z
+    .string()
+    .max(500_000, "Avatar image is too large.")
+    .refine(
+      (val) => AVATAR_DATA_URL_REGEX.test(val),
+      "Avatar must be a valid PNG, JPEG, or WebP image."
+    )
+    .optional()
+    .nullable(),
+});
 
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
@@ -59,10 +81,11 @@ authRouter.post("/login", async (req, res: Response) => {
       full_name: string;
       role: UserRole;
       department: string | null;
+      avatar_url: string | null;
       account_status: "active" | "disabled";
     }>(
       `
-      SELECT id, email, password_hash, full_name, role, department, account_status
+      SELECT id, email, password_hash, full_name, role, department, avatar_url, account_status
       FROM users
       WHERE LOWER(email) = $1
       LIMIT 1
@@ -98,6 +121,7 @@ authRouter.post("/login", async (req, res: Response) => {
         fullName: user.full_name,
         role: user.role,
         department: user.department,
+        avatarUrl: user.avatar_url ?? null,
         accountStatus: user.account_status,
       },
     });
@@ -115,40 +139,96 @@ authRouter.post("/logout", (_req, res: Response) => {
 authRouter.get(
   "/me",
   requireAuth(),
-  async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    try {
-      let assignments: Array<{
-        id: number;
-        course: string;
-        yearLevel: string;
-        section: string;
-        subject: string;
-      }> = [];
+  (req: AuthenticatedRequest, res: Response) => {
+    res.status(200).json({ user: req.user! });
+  }
+);
 
-      if (user.role === "teacher") {
-        const assignRes = await pool.query<{
-          id: number;
-          course: string;
-          year_level: string;
-          section: string;
-          subject: string;
-        }>(
-          `
-          SELECT id, course, year_level, section, subject
-          FROM teacher_assignments
-          WHERE teacher_id = $1
-          ORDER BY course ASC, year_level ASC, section ASC, subject ASC
-          `,
-          [user.id]
-        );
-        assignments = assignRes.rows.map(formatAssignmentRow);
+authRouter.patch(
+  "/profile",
+  requireAuth(),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = updateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0].message });
+      return;
+    }
+
+    const currentUser = req.user!;
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    const nextDepartment =
+      parsed.data.department !== undefined
+        ? parsed.data.department?.trim() || null
+        : currentUser.department;
+    const nextAvatarUrl =
+      parsed.data.avatarUrl !== undefined
+        ? parsed.data.avatarUrl
+        : currentUser.avatarUrl;
+
+    try {
+      const conflict = await pool.query<{ id: number }>(
+        "SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2 LIMIT 1",
+        [normalizedEmail, currentUser.id]
+      );
+      if ((conflict.rowCount ?? 0) > 0) {
+        res.status(409).json({ error: "That email address is already in use." });
+        return;
       }
 
-      res.status(200).json({ user, assignments });
+      const updatedRes = await pool.query<{
+        id: number;
+        email: string;
+        full_name: string;
+        role: UserRole;
+        department: string | null;
+        avatar_url: string | null;
+        account_status: "active" | "disabled";
+      }>(
+        `
+        UPDATE users
+        SET
+          full_name = $1,
+          email = $2,
+          department = $3,
+          avatar_url = $4,
+          updated_at = NOW()
+        WHERE id = $5
+        RETURNING id, email, full_name, role, department, avatar_url, account_status
+        `,
+        [
+          parsed.data.fullName,
+          normalizedEmail,
+          nextDepartment,
+          nextAvatarUrl,
+          currentUser.id,
+        ]
+      );
+
+      if (updatedRes.rowCount === 0) {
+        res.status(404).json({ error: "Account not found." });
+        return;
+      }
+
+      const row = updatedRes.rows[0];
+      emitPortalEvent("profile");
+      if (row.role === "teacher") {
+        emitPortalEvent("teachers");
+      }
+
+      res.status(200).json({
+        user: {
+          id: row.id,
+          email: row.email,
+          fullName: row.full_name,
+          role: row.role,
+          department: row.department,
+          avatarUrl: row.avatar_url ?? null,
+          accountStatus: row.account_status,
+        },
+      });
     } catch (error) {
-      console.error("[CampusTrack] Failed to fetch current user:", error);
-      res.status(500).json({ error: "Failed to load profile." });
+      console.error("[CampusTrack] Profile update error:", error);
+      res.status(500).json({ error: "Unable to update profile right now." });
     }
   }
 );
@@ -224,12 +304,11 @@ authRouter.post("/forgot-password", async (req, res: Response) => {
       [userRes.rows[0].id, tokenHash, expiresAt.toISOString()]
     );
 
-    const devResetPath = `/reset-password?token=${rawToken}`;
     res.status(200).json({
       message:
         "If an active account exists for that email, a password reset link has been generated.",
       ...(process.env.NODE_ENV !== "production"
-        ? { devResetToken: rawToken, devResetPath }
+        ? { devResetToken: rawToken }
         : {}),
     });
   } catch (error) {

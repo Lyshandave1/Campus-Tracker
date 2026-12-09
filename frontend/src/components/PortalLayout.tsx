@@ -186,7 +186,12 @@ export function PortalLayout({
               onClick={() => setDropdownOpen((prev) => !prev)}
               className="flex items-center gap-2 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-left min-h-[40px]"
             >
-              <UserAvatar name={user.fullName} email={user.email} size="sm" />
+              <UserAvatar
+                name={user.fullName}
+                email={user.email}
+                avatarUrl={user.avatarUrl}
+                size="sm"
+              />
               <div className="hidden sm:block max-w-[160px]">
                 <p className="text-xs font-semibold text-slate-900 truncate leading-tight">
                   {user.fullName}

@@ -43,3 +43,12 @@
 .overflow-y-auto {
   -webkit-overflow-scrolling: touch;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

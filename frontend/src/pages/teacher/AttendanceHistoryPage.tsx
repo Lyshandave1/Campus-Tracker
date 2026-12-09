@@ -132,49 +132,49 @@ export function AttendanceHistoryPage({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
-          <ClassSelect
-            classes={classes}
-            selectedClassId={selectedClassId}
-            onSelectClassId={onSelectClassId}
-          />
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              From Date
-            </label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm min-h-[42px]"
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+            <ClassSelect
+              classes={classes}
+              selectedClassId={selectedClassId}
+              onSelectClassId={onSelectClassId}
             />
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              To Date
-            </label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm min-h-[42px]"
-            />
-          </div>
+
+          <button
+            type="button"
+            onClick={handleExportHistory}
+            disabled={historyRows.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportHistory}
-          disabled={historyRows.length === 0}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV
-        </button>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {!hasLoaded ? (
           <div className="p-6 text-sm text-slate-500 text-center">
             Loading attendance history...

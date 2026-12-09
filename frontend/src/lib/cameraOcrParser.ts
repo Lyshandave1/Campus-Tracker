@@ -1,6 +1,6 @@
 import type { StudentProfile } from "../types/attendance";
 
-export function normalizeOcrDigits(token: string): string {
+function normalizeOcrDigits(token: string): string {
   return token
     .replace(/O/g, "0")
     .replace(/[IL]/g, "1")
@@ -10,7 +10,7 @@ export function normalizeOcrDigits(token: string): string {
     .replace(/B/g, "8");
 }
 
-export function isEditDistanceOne(a: string, b: string): boolean {
+function isEditDistanceOne(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
   if (a.length === b.length) {
     let diffs = 0;

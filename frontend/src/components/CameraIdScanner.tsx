@@ -40,7 +40,7 @@ type ExtendedCapabilities = Record<string, unknown> & {
   exposureCompensation?: { min?: number; max?: number; step?: number };
 };
 
-type OcrPreprocessMode = "red-inverted" | "lum-inverted" | "lum-normal";
+type OcrPreprocessMode = "red-inverted" | "lum-normal";
 
 // Reusable scratch buffers to avoid per-frame GC spikes on mobile browsers
 let cachedPixelCapacity = 0;
@@ -113,7 +113,6 @@ async function adjustHardwareExposureForGlare(
  * - "red-inverted": extracts the Red channel (turns blue ID backgrounds dark and
  *   white/yellow text bright), denoises plastic-holder scratches, stretches the
  *   2nd–98th percentile smoothly, and inverts to crisp black text on white.
- * - "lum-inverted": smooth inverted grayscale for other dark-background IDs.
  * - "lum-normal": smooth non-inverted grayscale for standard dark-on-light IDs.
  */
 function preprocessFrameForOcr(

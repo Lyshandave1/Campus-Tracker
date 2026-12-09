@@ -4,9 +4,10 @@ export type PortalEventTopic =
   | "attendance"
   | "students"
   | "teachers"
-  | "settings";
+  | "settings"
+  | "profile";
 
-export interface PortalEventPayload {
+interface PortalEventPayload {
   topic: PortalEventTopic;
   at: string;
 }

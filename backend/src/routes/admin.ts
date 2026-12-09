@@ -10,10 +10,50 @@ import {
   formatStudentRow,
 } from "../lib/mappers.js";
 
+const COURSE_ABBREVIATIONS: Record<string, string> = {
+  "BACHELOR OF SCIENCE IN COMPUTER SCIENCE": "BSCS",
+  "BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY": "BSIT",
+  "BACHELOR OF SCIENCE IN INFORMATION SYSTEMS": "BSIS",
+  "BACHELOR OF SCIENCE IN COMPUTER ENGINEERING": "BSCpE",
+  "BACHELOR OF SCIENCE IN ENTERTAINMENT AND MULTIMEDIA COMPUTING": "BSEMC",
+  "BACHELOR OF SCIENCE IN BUSINESS ADMINISTRATION": "BSBA",
+  "BACHELOR OF SCIENCE IN ACCOUNTANCY": "BSA",
+  "BACHELOR OF SCIENCE IN HOSPITALITY MANAGEMENT": "BSHM",
+  "BACHELOR OF SCIENCE IN TOURISM MANAGEMENT": "BSTM",
+  "BACHELOR OF SCIENCE IN OFFICE ADMINISTRATION": "BSOA",
+  "BACHELOR OF SCIENCE IN CRIMINOLOGY": "BSCrim",
+  "BACHELOR OF SCIENCE IN PSYCHOLOGY": "BSPsych",
+  "BACHELOR OF SCIENCE IN NURSING": "BSN",
+  "BACHELOR OF ELEMENTARY EDUCATION": "BEEd",
+  "BACHELOR OF SECONDARY EDUCATION": "BSEd",
+  "ASSOCIATE IN COMPUTER TECHNOLOGY": "ACT",
+};
+
+function normalizeCourseShort(course: string): string {
+  const cleaned = course.trim();
+  if (!cleaned) return "";
+  const normalized = cleaned.toUpperCase().replace(/\s+/g, " ");
+  if (COURSE_ABBREVIATIONS[normalized]) {
+    return COURSE_ABBREVIATIONS[normalized];
+  }
+  const bsMatch = normalized.match(/^BACHELOR OF SCIENCE IN (.+)$/);
+  if (bsMatch) {
+    const initials = bsMatch[1]
+      .split(/\s+/)
+      .filter((w) => w && !["OF", "AND", "IN", "THE"].includes(w))
+      .map((w) => w[0])
+      .join("");
+    if (initials.length >= 2 && initials.length <= 5) {
+      return `BS${initials}`;
+    }
+  }
+  return cleaned;
+}
+
 const studentInputSchema = z.object({
   studentNumber: z.string().trim().min(2).max(50),
   fullName: z.string().trim().min(2).max(250),
-  course: z.string().trim().min(2).max(150),
+  course: z.string().trim().min(2).max(150).transform(normalizeCourseShort),
   yearLevel: z.string().trim().min(1).max(50),
   section: z.string().trim().min(1).max(50),
   rfidUid: z.string().trim().max(64).nullable().optional(),
@@ -30,7 +70,7 @@ const importStudentsSchema = z.object({
       z.object({
         studentNumber: z.string().trim().min(2).max(50),
         fullName: z.string().trim().min(2).max(250),
-        course: z.string().trim().min(2).max(150),
+        course: z.string().trim().min(2).max(150).transform(normalizeCourseShort),
         yearLevel: z.string().trim().min(1).max(50),
         section: z.string().trim().min(1).max(50),
       })
@@ -40,7 +80,7 @@ const importStudentsSchema = z.object({
 });
 
 const assignmentSchema = z.object({
-  course: z.string().trim().min(1).max(150),
+  course: z.string().trim().min(1).max(150).transform(normalizeCourseShort),
   yearLevel: z.string().trim().min(1).max(50),
   section: z.string().trim().min(1).max(50),
   subject: z.string().trim().max(150).default(""),
@@ -60,13 +100,6 @@ const updateTeacherSchema = z.object({
   department: z.string().trim().min(1, "Department is required.").max(120),
   accountStatus: z.enum(["active", "disabled"]).default("active"),
   assignments: z.array(assignmentSchema).default([]),
-});
-
-const resetTeacherPasswordSchema = z.object({
-  newPassword: z
-    .string()
-    .min(6, "Password must be at least 6 characters.")
-    .max(128),
 });
 
 export const adminRouter = Router();
@@ -335,11 +368,12 @@ adminRouter.get("/teachers", async (_req, res: Response) => {
       email: string;
       full_name: string;
       department: string | null;
+      avatar_url: string | null;
       account_status: "active" | "disabled";
       created_at: string;
     }>(
       `
-      SELECT id, email, full_name, department, account_status, created_at
+      SELECT id, email, full_name, department, avatar_url, account_status, created_at
       FROM users
       WHERE role = 'teacher'
       ORDER BY full_name ASC
@@ -384,6 +418,7 @@ adminRouter.get("/teachers", async (_req, res: Response) => {
         email: t.email,
         fullName: t.full_name,
         department: t.department ?? "",
+        avatarUrl: t.avatar_url ?? null,
         accountStatus: t.account_status,
         createdAt: t.created_at,
         assignments: assignmentsByTeacher.get(t.id) ?? [],
@@ -499,6 +534,7 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
       email: string;
       full_name: string;
       department: string | null;
+      avatar_url: string | null;
       account_status: "active" | "disabled";
     }>(
       `
@@ -510,7 +546,7 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
         account_status = $4,
         updated_at = NOW()
       WHERE id = $5 AND role = 'teacher'
-      RETURNING id, email, full_name, department, account_status
+      RETURNING id, email, full_name, department, avatar_url, account_status
       `,
       [normalizedEmail, d.fullName, d.department, d.accountStatus, id]
     );
@@ -557,6 +593,7 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
         email: t.email,
         fullName: t.full_name,
         department: t.department ?? "",
+        avatarUrl: t.avatar_url ?? null,
         accountStatus: t.account_status,
         assignments,
       },
@@ -572,35 +609,6 @@ adminRouter.patch("/teachers/:id", async (req, res: Response) => {
     res.status(500).json({ error: "Failed to update teacher account." });
   } finally {
     client.release();
-  }
-});
-
-adminRouter.post("/teachers/:id/reset-password", async (req, res: Response) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    res.status(400).json({ error: "Invalid teacher id." });
-    return;
-  }
-
-  const parsed = resetTeacherPasswordSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0].message });
-    return;
-  }
-
-  try {
-    const result = await pool.query(
-      "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND role = 'teacher'",
-      [hashPassword(parsed.data.newPassword), id]
-    );
-    if ((result.rowCount ?? 0) === 0) {
-      res.status(404).json({ error: "Teacher account not found." });
-      return;
-    }
-    res.status(200).json({ message: "Teacher password reset successfully." });
-  } catch (error) {
-    console.error("[CampusTrack] Admin reset teacher password error:", error);
-    res.status(500).json({ error: "Failed to reset teacher password." });
   }
 });
 
@@ -651,8 +659,21 @@ adminRouter.get("/attendance", async (req, res: Response) => {
     const conditions: string[] = ["l.attendance_date BETWEEN $1::date AND $2::date"];
 
     if (course) {
+      const upperCourse = course.toUpperCase();
+      const matchedShortCodes = Object.entries(COURSE_ABBREVIATIONS)
+        .filter(([fullName]) => fullName.includes(upperCourse))
+        .map(([, shortCode]) => shortCode);
+
       params.push(`%${course}%`);
-      conditions.push(`s.course ILIKE $${params.length}`);
+      const ilikeIdx = params.length;
+      if (matchedShortCodes.length > 0) {
+        params.push(matchedShortCodes);
+        conditions.push(
+          `(s.course ILIKE $${ilikeIdx} OR UPPER(s.course) = ANY($${params.length}::text[]))`
+        );
+      } else {
+        conditions.push(`s.course ILIKE $${ilikeIdx}`);
+      }
     }
     if (yearLevel) {
       params.push(`%${yearLevel}%`);

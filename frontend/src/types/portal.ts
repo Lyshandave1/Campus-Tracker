@@ -6,6 +6,7 @@ export interface AuthUser {
   fullName: string;
   role: UserRole;
   department: string | null;
+  avatarUrl?: string | null;
   accountStatus: "active" | "disabled";
 }
 
@@ -33,6 +34,7 @@ export interface AdminTeacher {
   email: string;
   fullName: string;
   department: string;
+  avatarUrl?: string | null;
   accountStatus: "active" | "disabled";
   createdAt?: string;
   assignments: TeacherAssignment[];

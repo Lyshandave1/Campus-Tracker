@@ -1,4 +1,4 @@
-export interface StudentDbRow {
+interface StudentDbRow {
   id: number;
   rfid_uid?: string | null;
   student_number: string;
@@ -10,7 +10,7 @@ export interface StudentDbRow {
   enrollment_status: string;
 }
 
-export interface AssignmentDbRow {
+interface AssignmentDbRow {
   id: number;
   teacher_id?: number;
   course: string;
@@ -19,7 +19,7 @@ export interface AssignmentDbRow {
   subject: string;
 }
 
-export interface AttendanceSummaryDbRow {
+interface AttendanceSummaryDbRow {
   attendance_date: string;
   student_id: number;
   student_number: string;

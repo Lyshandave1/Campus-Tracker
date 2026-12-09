@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   formatDate,
   formatTimeWithSeconds,
-  getScanResultStatus,
+  getScanResultLabel,
   statusBadgeClass,
 } from "../lib/formatters";
 import type { ScanSuccessResponse } from "../types/attendance";
@@ -24,7 +24,7 @@ export function StudentScanResultView({
   fallbackPhotoUrl,
 }: StudentScanResultViewProps) {
   const { student, attendance } = result;
-  const status = getScanResultStatus(attendance);
+  const statusLabel = getScanResultLabel(attendance);
   const [imgError, setImgError] = useState<boolean>(false);
 
   useEffect(() => {
@@ -134,10 +134,10 @@ export function StudentScanResultView({
               <dd className="mt-1.5">
                 <span
                   className={`inline-flex items-center px-3 py-1 rounded text-sm font-semibold border ${statusBadgeClass(
-                    status.label
+                    statusLabel
                   )}`}
                 >
-                  {status.label}
+                  {statusLabel}
                 </span>
               </dd>
             </div>

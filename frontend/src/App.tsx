@@ -12,6 +12,7 @@ import {
   SettingsModal,
 } from "./components/AccountModalPanels";
 import { PortalLayout, type SidebarNavItem } from "./components/PortalLayout";
+import { useRealtimeEvents } from "./hooks/useRealtimeEvents";
 import { useTeacherClasses } from "./hooks/useTeacherClasses";
 import { getLocalDateString } from "./lib/formatters";
 import { clearQueryCache, prefetchJson } from "./lib/queryCache";
@@ -159,6 +160,25 @@ export function App() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
+
+  const refreshAuthUser = useCallback(() => {
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: AuthUser } | null) => {
+        if (data?.user) {
+          setAuthUser(data.user);
+        }
+      })
+      .catch(() => {
+        // Ignore transient background refresh errors
+      });
+  }, []);
+
+  useRealtimeEvents(["profile", "teachers"], () => {
+    if (authUser) {
+      refreshAuthUser();
+    }
+  });
 
   useEffect(() => {
     let active = true;
@@ -311,6 +331,7 @@ export function App() {
           {accountModal === "profile" && (
             <ProfileModal
               user={authUser}
+              onUserUpdated={setAuthUser}
               onClose={() => setAccountModal(null)}
             />
           )}
@@ -375,6 +396,7 @@ export function App() {
           <ProfileModal
             user={authUser}
             assignments={classes}
+            onUserUpdated={setAuthUser}
             onClose={() => setAccountModal(null)}
           />
         )}

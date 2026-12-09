@@ -1,46 +1,11 @@
 import type { AttendanceRecord } from "../types/attendance";
 import type { TeacherAssignment } from "../types/portal";
 
-export type ScanResultTone = "success" | "timeout" | "duplicate" | "completed";
-
-export interface ScanResultStatus {
-  label: string;
-  tone: ScanResultTone;
-  headline: string;
-  detail: string;
-}
-
-export function getScanResultStatus(a: AttendanceRecord): ScanResultStatus {
-  if (a.alreadyCompleted) {
-    return {
-      label: "Attendance Completed",
-      tone: "completed",
-      headline: "Tapos na ang Time-In at Time-Out ngayong araw",
-      detail: a.message,
-    };
-  }
-  if (a.isCooldownDuplicate) {
-    return {
-      label: "Already Scanned",
-      tone: "duplicate",
-      headline: "Na-scan na ang ID na ito",
-      detail: a.message,
-    };
-  }
-  if (a.scanType === "TIME_OUT") {
-    return {
-      label: "Time-Out",
-      tone: "timeout",
-      headline: "Time-Out naitala",
-      detail: a.message,
-    };
-  }
-  return {
-    label: "Time-In",
-    tone: "success",
-    headline: "Time-In naitala",
-    detail: a.message,
-  };
+export function getScanResultLabel(a: AttendanceRecord): string {
+  if (a.alreadyCompleted) return "Attendance Completed";
+  if (a.isCooldownDuplicate) return "Already Scanned";
+  if (a.scanType === "TIME_OUT") return "Time-Out";
+  return "Time-In";
 }
 
 export function getLocalDateString(date: Date = new Date()): string {
@@ -100,7 +65,48 @@ export function statusBadgeClass(status: string): string {
   }
 }
 
+const COURSE_ABBREVIATIONS: Record<string, string> = {
+  "BACHELOR OF SCIENCE IN COMPUTER SCIENCE": "BSCS",
+  "BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY": "BSIT",
+  "BACHELOR OF SCIENCE IN INFORMATION SYSTEMS": "BSIS",
+  "BACHELOR OF SCIENCE IN COMPUTER ENGINEERING": "BSCpE",
+  "BACHELOR OF SCIENCE IN ENTERTAINMENT AND MULTIMEDIA COMPUTING": "BSEMC",
+  "BACHELOR OF SCIENCE IN BUSINESS ADMINISTRATION": "BSBA",
+  "BACHELOR OF SCIENCE IN ACCOUNTANCY": "BSA",
+  "BACHELOR OF SCIENCE IN HOSPITALITY MANAGEMENT": "BSHM",
+  "BACHELOR OF SCIENCE IN TOURISM MANAGEMENT": "BSTM",
+  "BACHELOR OF SCIENCE IN OFFICE ADMINISTRATION": "BSOA",
+  "BACHELOR OF SCIENCE IN CRIMINOLOGY": "BSCrim",
+  "BACHELOR OF SCIENCE IN PSYCHOLOGY": "BSPsych",
+  "BACHELOR OF SCIENCE IN NURSING": "BSN",
+  "BACHELOR OF ELEMENTARY EDUCATION": "BEEd",
+  "BACHELOR OF SECONDARY EDUCATION": "BSEd",
+  "ASSOCIATE IN COMPUTER TECHNOLOGY": "ACT",
+};
+
+/** Abbreviates full degree names (e.g. "BACHELOR OF SCIENCE IN COMPUTER SCIENCE" -> "BSCS"). */
+export function formatCourseShort(course: string): string {
+  const cleaned = course.trim();
+  if (!cleaned) return "";
+  const normalized = cleaned.toUpperCase().replace(/\s+/g, " ");
+  if (COURSE_ABBREVIATIONS[normalized]) {
+    return COURSE_ABBREVIATIONS[normalized];
+  }
+  const bsMatch = normalized.match(/^BACHELOR OF SCIENCE IN (.+)$/);
+  if (bsMatch) {
+    const initials = bsMatch[1]
+      .split(/\s+/)
+      .filter((w) => w && !["OF", "AND", "IN", "THE"].includes(w))
+      .map((w) => w[0])
+      .join("");
+    if (initials.length >= 2 && initials.length <= 5) {
+      return `BS${initials}`;
+    }
+  }
+  return cleaned;
+}
+
 export function formatClassLabel(a: TeacherAssignment): string {
-  const base = `${a.course} — ${a.yearLevel} • Sec ${a.section}`;
+  const base = `${formatCourseShort(a.course)} — ${a.yearLevel} • Sec ${a.section}`;
   return a.subject ? `${base} (${a.subject})` : base;
 }

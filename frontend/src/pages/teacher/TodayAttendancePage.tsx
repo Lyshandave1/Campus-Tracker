@@ -176,72 +176,72 @@ export function TodayAttendancePage({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 flex-1">
-          <ClassSelect
-            classes={classes}
-            selectedClassId={selectedClassId}
-            onSelectClassId={onSelectClassId}
-            className="w-full sm:w-auto sm:min-w-[280px]"
-          />
-
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Date
-            </label>
-            <input
-              type="date"
-              value={todayDate}
-              onChange={(e) => setTodayDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-3 flex-1">
+            <ClassSelect
+              classes={classes}
+              selectedClassId={selectedClassId}
+              onSelectClassId={onSelectClassId}
+              className="w-full sm:w-auto sm:min-w-[280px]"
             />
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Date
+              </label>
+              <input
+                type="date"
+                value={todayDate}
+                onChange={(e) => setTodayDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:w-56">
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Search Student
+              </label>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Name or Student No."
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">
+                Status
+              </label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 min-h-[42px]"
+              >
+                <option value="ALL">All Status</option>
+                <option value="Time-In">Time-In</option>
+                <option value="Time-Out">Time-Out</option>
+                <option value="Not Yet Scanned">Not Yet Scanned</option>
+                <option value="Late">Late</option>
+                <option value="Excused">Excused</option>
+                <option value="Absent">Absent</option>
+              </select>
+            </div>
           </div>
 
-          <div className="sm:col-span-2 lg:w-56">
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Search Student
-            </label>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Name or Student No."
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">
-              Status
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[42px]"
-            >
-              <option value="ALL">All Status</option>
-              <option value="Time-In">Time-In</option>
-              <option value="Time-Out">Time-Out</option>
-              <option value="Not Yet Scanned">Not Yet Scanned</option>
-              <option value="Late">Late</option>
-              <option value="Excused">Excused</option>
-              <option value="Absent">Absent</option>
-            </select>
-          </div>
+          <button
+            type="button"
+            onClick={handleExportToday}
+            disabled={filteredTodayRows.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportToday}
-          disabled={filteredTodayRows.length === 0}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 min-h-[42px] shrink-0"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV
-        </button>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {!hasLoaded ? (
           <div className="p-6 text-sm text-slate-500 text-center">
             Loading class attendance...

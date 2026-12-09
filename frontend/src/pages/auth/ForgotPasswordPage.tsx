@@ -56,8 +56,7 @@ export function ForgotPasswordPage({
       <div className="w-full max-w-md mx-auto bg-white border border-slate-200 rounded-lg p-6 sm:p-8 shadow-sm">
         <h1 className="text-lg font-bold text-slate-900">Forgot Password</h1>
         <p className="text-sm text-slate-500 mt-1 mb-5">
-          Enter your registered email address to reset your password, or ask the
-          school administrator to reset it directly.
+          Enter your registered email address to generate a password reset link.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
